@@ -48,7 +48,7 @@ from core.ranking import (
     score_job_context,
 )
 
-load_dotenv()
+load_dotenv(Path(__file__).with_name(".env"), override=True)
 configure_logging()
 logger = get_logger(__name__)
 
