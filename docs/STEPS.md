@@ -32,21 +32,23 @@ C:\Users\techp\AppData\Local\Programs\Ollama\ollama.exe --version
 ## 3. Prepare configuration
 
 1. Copy `.env.example` to `.env`.
-2. Replace the candidate profile placeholders with your values: `CANDIDATE_FIRST_NAME`, `CANDIDATE_LAST_NAME`, `CANDIDATE_EMAIL`, `CANDIDATE_PHONE`, `CANDIDATE_LINKEDIN_URL`, `CANDIDATE_GITHUB_URL`, `CANDIDATE_LOCATION`, and `CANDIDATE_SPONSORSHIP_NEEDED` (`Yes` or `No`).
+2. Set your first name, last name, email, phone, location, and sponsorship status in the `CANDIDATE_*` settings. LinkedIn and GitHub URLs are optional and should be blank if not applicable.
 3. Set `GOOGLE_API_KEY` if you want Gemini as the primary model.
 4. Keep `FALLBACK_LLM_PROVIDER=ollama` and `FALLBACK_LLM_MODEL=qwen2.5:3b` for free local fallback.
-5. Set `RESUME_PATH` to your real resume PDF.
+5. Upload a text-based PDF in Streamlit, or set `RESUME_PATH` for CLI use.
 6. Add trusted companies to `VERIFIED_COMPANY_ALLOWLIST`.
 7. Tune `PREFERRED_ROLE_KEYWORDS` and `PREFERRED_LOCATION_KEYWORDS` so the top-5 selector matches the jobs you actually want.
 
-All candidate profile fields are required for preflight, document generation, and apply flows. The Streamlit Candidate Profile Snapshot displays the values currently configured. Keep `.env` private and do not commit it.
+The Streamlit Candidate Profile Snapshot displays the profile configured in `.env`. The uploaded
+resume does not replace that profile or saved screening answers: verify they belong to the same
+person before generating or applying. Keep `.env` private and do not commit it.
 
 ## 4. Choose discovery mode or a manual job list
 
 Automatic discovery from LinkedIn:
 
 ```powershell
-python .\apply_agent.py --discover-only --job-search-query "data engineer" --job-search-location "Texas" --resume "wondi.pdf"
+python .\apply_agent.py --discover-only --job-search-query "data engineer" --job-search-location "Texas" --resume "resume.pdf"
 ```
 
 This previews the highest-fit jobs with approved employer names without applying. Independently
@@ -61,7 +63,7 @@ review and allowlist matching.
 If the preview looks good, run the same search without `--discover-only`:
 
 ```powershell
-python .\apply_agent.py --job-search-query "data engineer" --job-search-location "Texas" --resume "wondi.pdf"
+python .\apply_agent.py --job-search-query "data engineer" --job-search-location "Texas" --resume "resume.pdf"
 ```
 
 Optional app mode:
@@ -98,13 +100,13 @@ https://www.linkedin.com/jobs/view/1234567890/
 Single posting:
 
 ```powershell
-python .\apply_agent.py --preflight --job-url "https://www.linkedin.com/jobs/view/4428723824/" --resume "wondi.pdf"
+python .\apply_agent.py --preflight --job-url "https://www.linkedin.com/jobs/view/4428723824/" --resume "resume.pdf"
 ```
 
 ## 6. Generate materials only
 
 ```powershell
-python .\apply_agent.py --generate-docs-only --job-url "https://www.linkedin.com/jobs/view/4428723824/" --resume "wondi.pdf"
+python .\apply_agent.py --generate-docs-only --job-url "https://www.linkedin.com/jobs/view/4428723824/" --resume "resume.pdf"
 ```
 
 This creates:
@@ -118,7 +120,7 @@ This creates:
 ## 7. Run batch applications
 
 ```powershell
-python .\apply_agent.py --job-urls-file ".\jobs.txt" --resume "wondi.pdf"
+python .\apply_agent.py --job-urls-file ".\jobs.txt" --resume "resume.pdf"
 ```
 
 Behavior:

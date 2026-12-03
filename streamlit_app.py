@@ -1,6 +1,7 @@
-import os
+from contextlib import contextmanager
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import streamlit as st
@@ -11,11 +12,13 @@ from apply_agent import (
     list_recent_application_events,
     load_question_memory,
     load_job_urls,
+    extract_resume_text,
     resolve_application_attempt,
     rank_job_urls,
     save_question_memory,
 )
 from core.discovery import parse_job_urls
+from core.errors import ConfigurationError
 
 
 st.set_page_config(page_title="Auto Apply Job", layout="wide")
@@ -28,9 +31,28 @@ if st.get_option("server.address") not in {"127.0.0.1", "::1"}:
 APP_ROOT = Path(__file__).resolve().parent
 
 
-def get_default_resume_path():
-    resume_path = Path(os.getenv("RESUME_PATH", "wondi.pdf")).expanduser()
-    return str(resume_path if resume_path.is_absolute() else APP_ROOT / resume_path)
+@contextmanager
+def temporary_resume(uploaded_resume):
+    if uploaded_resume is None:
+        raise ConfigurationError("Upload a PDF resume before running this action.")
+    content = uploaded_resume.getvalue()
+    if not content or not content.startswith(b"%PDF-"):
+        raise ConfigurationError("The uploaded file must be a valid PDF resume.")
+    with tempfile.TemporaryDirectory(prefix="auto-apply-resume-") as directory:
+        path = Path(directory) / "resume.pdf"
+        path.write_bytes(content)
+        try:
+            extract_resume_text(path)
+        except Exception as exc:
+            raise ConfigurationError("Could not read text from the uploaded PDF. Use an unencrypted, text-based PDF.") from exc
+        yield str(path)
+
+
+def run_with_resume(arguments):
+    if not st.session_state.get("profile_matches_resume", False):
+        raise ConfigurationError("Confirm that the candidate profile and saved screening answers belong to this resume.")
+    with temporary_resume(st.session_state.get("candidate_resume")) as resume_path:
+        return run_cli_command([*arguments, "--resume", resume_path])
 
 
 def run_cli_command(arguments):
@@ -108,11 +130,10 @@ def render_dashboard():
 
 def render_discovery():
     st.subheader("Discover and Rank Jobs")
-    default_resume = get_default_resume_path()
     source = st.radio("Job source", ["LinkedIn search", "Paste links from any job portal"], horizontal=True)
+    query = st.text_input("Job search query / profession", placeholder="For example: nurse, accountant, data engineer")
     if source == "LinkedIn search":
-        query = st.text_input("Job search query", value="data engineer")
-        location = st.text_input("Location", value="Texas")
+        location = st.text_input("Location", placeholder="City, region, or Remote")
         raw_urls = None
     else:
         st.caption(
@@ -120,8 +141,6 @@ def render_discovery():
             "or another portal, one per line. This does not scrape portal search pages."
         )
         raw_urls = st.text_area("Job posting URLs", placeholder="https://example.com/jobs/123\nhttps://example.org/careers/456")
-    resume_path = st.text_input("Resume path", value=default_resume)
-
     if st.button("Preview ranked jobs", key="preview_jobs"):
         try:
             if raw_urls is None:
@@ -131,7 +150,8 @@ def render_discovery():
                 )
             else:
                 job_urls = parse_job_urls(raw_urls)
-            ranked_jobs = rank_job_urls(job_urls, resume_path, get_candidate_profile())
+            with temporary_resume(st.session_state.get("candidate_resume")) as resume_path:
+                ranked_jobs = rank_job_urls(job_urls, resume_path, get_candidate_profile(), search_query=query)
             st.dataframe(
                 [
                     {
@@ -160,13 +180,11 @@ def render_discovery():
 
 def render_documents():
     st.subheader("Generate Prep Pack")
-    default_resume = get_default_resume_path()
-    job_url = st.text_input("Job URL", value="https://www.linkedin.com/jobs/view/senior-data-engineer-at-hcltech-4414046431")
-    resume_path = st.text_input("Resume path", value=default_resume, key="docs_resume_path")
+    job_url = st.text_input("Job URL", placeholder="https://example.com/job")
 
     if st.button("Generate artifacts"):
         try:
-            result, command = run_cli_command(["--generate-docs-only", "--job-url", job_url, "--resume", resume_path])
+            result, command = run_with_resume(["--generate-docs-only", "--job-url", job_url])
             render_command_result(result, command)
             st.caption(f"Artifacts root: {ARTIFACTS_ROOT}")
         except Exception as exc:
@@ -175,27 +193,33 @@ def render_documents():
 
 def render_run_controls():
     st.subheader("Run Application Flows")
-    default_resume = get_default_resume_path()
     single_job_url = st.text_input(
         "Single job URL",
-        value="https://www.linkedin.com/jobs/view/senior-data-engineer-at-hcltech-4414046431",
+        placeholder="https://example.com/job",
     )
     batch_file = st.text_input("Batch file path", value=str((APP_ROOT / "jobs.txt").resolve()))
-    resume_path = st.text_input("Resume path", value=default_resume, key="run_resume_path")
-
     col1, col2, col3 = st.columns(3)
     with col1:
         if st.button("Run preflight"):
-            result, command = run_cli_command(["--preflight", "--job-url", single_job_url, "--resume", resume_path])
-            render_command_result(result, command)
+            try:
+                result, command = run_with_resume(["--preflight", "--job-url", single_job_url])
+                render_command_result(result, command)
+            except ConfigurationError as exc:
+                st.error(str(exc))
     with col2:
         if st.button("Apply single job"):
-            result, command = run_cli_command(["--job-url", single_job_url, "--resume", resume_path])
-            render_command_result(result, command)
+            try:
+                result, command = run_with_resume(["--job-url", single_job_url])
+                render_command_result(result, command)
+            except ConfigurationError as exc:
+                st.error(str(exc))
     with col3:
         if st.button("Run batch apply"):
-            result, command = run_cli_command(["--job-urls-file", batch_file, "--resume", resume_path])
-            render_command_result(result, command)
+            try:
+                result, command = run_with_resume(["--job-urls-file", batch_file])
+                render_command_result(result, command)
+            except ConfigurationError as exc:
+                st.error(str(exc))
 
 
 def render_question_memory():
@@ -229,8 +253,22 @@ def render_candidate_profile():
     st.json(get_candidate_profile())
 
 
+def reset_profile_confirmation():
+    st.session_state["profile_matches_resume"] = False
+
+
 st.title("Auto Apply Job App")
 st.caption("Lightweight dashboard for discovery, prep generation, application history, and screening-answer memory.")
+st.file_uploader(
+    "Upload your resume (PDF)", type=["pdf"], key="candidate_resume", max_upload_size=20,
+    on_change=reset_profile_confirmation,
+)
+st.caption("The upload is shared across tabs for this session. A temporary copy is removed after each action.")
+st.checkbox(
+    "I confirm the candidate profile and saved screening answers belong to this resume.",
+    key="profile_matches_resume",
+)
+st.caption("This is a single-candidate app: profile and saved answers come from your local configuration and history.")
 
 dashboard_tab, discovery_tab, docs_tab, run_tab, memory_tab, profile_tab = st.tabs(
     ["Dashboard", "Discover", "Prep Pack", "Run", "Question Memory", "Profile"]

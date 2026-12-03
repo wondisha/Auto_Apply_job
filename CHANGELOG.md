@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Accept a PDF upload across the dashboard and allow arbitrary professions; confirm the local
+  profile and saved answers match before generating or applying.
 - Require manual resolution of browser runs; reserve pending attempts against the daily
   target and block retries of pending or confirmed jobs.
 - Bind the unauthenticated Streamlit app to loopback and identify the API as experimental.

@@ -24,7 +24,7 @@ def extract_resume_keywords(resume_text):
     candidate_terms = re.findall(r"[a-zA-Z][a-zA-Z0-9\+#\.\-/]{2,}", resume_text.lower())
     stopwords = {
         "with", "from", "that", "this", "have", "your", "will", "team", "role", "years", "using",
-        "into", "such", "than", "their", "about", "work", "data", "engineer", "manager", "senior",
+        "into", "such", "than", "their", "about", "work", "manager", "senior",
     }
     ranked_terms = []
     seen = set()
@@ -38,14 +38,14 @@ def extract_resume_keywords(resume_text):
     return ranked_terms
 
 
-def score_job_context(job_context, resume_text, candidate_profile):
+def score_job_context(job_context, resume_text, candidate_profile, search_query=None):
     combined_text = "\n".join(
         [job_context["page_title"], job_context["job_title"], job_context["description"], job_context["page_text"][:3000]]
     )
     score = 0
     reasons = []
 
-    role_hits = count_keyword_hits(combined_text, get_preferred_role_keywords())
+    role_hits = count_keyword_hits(combined_text, [search_query.strip()] if search_query and search_query.strip() else get_preferred_role_keywords())
     if role_hits:
         score += 25 * len(role_hits)
         reasons.append(f"role matches: {', '.join(role_hits[:4])}")
@@ -86,7 +86,7 @@ def extract_priority_job_keywords(job_context):
     candidate_terms = re.findall(r"[a-zA-Z][a-zA-Z0-9\+#\./-]{2,}", combined_text)
     stopwords = {
         "with", "from", "that", "this", "have", "your", "will", "team", "role", "years", "using",
-        "into", "such", "than", "their", "about", "work", "data", "engineer", "manager", "senior",
+        "into", "such", "than", "their", "about", "work", "manager", "senior",
         "experience", "required", "preferred", "strong", "including", "support", "design", "build",
     }
     keywords = []
@@ -140,15 +140,13 @@ def render_gap_analysis_markdown(job_context, gap_analysis):
 
 def render_follow_up_markdown(job_context, candidate_profile):
     recruiter_message = (
-        f"Hi, I recently applied for the {job_context['job_title']} role at {job_context['company_name']}. "
-        "My background includes Snowflake, SQL, ETL, and production data-platform support, and I would welcome the chance "
-        "to discuss how I can contribute. Thank you for your time."
+        f"Hi, I am interested in the {job_context['job_title']} role at {job_context['company_name']}. "
+        "I would welcome the chance to discuss how my experience could contribute to the role. Thank you for your time."
     )
     email_message = (
         f"Subject: Application Follow-Up - {job_context['job_title']}\n\n"
         f"Hello {job_context['company_name']} team,\n\n"
-        f"I applied for the {job_context['job_title']} position and wanted to follow up with continued interest. "
-        f"I bring experience in database and data-platform engineering, including Snowflake, SQL, ETL, automation, and production support. "
+        f"I am interested in the {job_context['job_title']} position and wanted to get in touch. "
         "If helpful, I would be glad to discuss my background further.\n\n"
         f"Best regards,\n{candidate_profile['first_name']} {candidate_profile['last_name']}\n{candidate_profile['email']}\n{candidate_profile['phone']}"
     )

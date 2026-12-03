@@ -352,7 +352,7 @@ def clear_status_record():
         pass
 
 
-def rank_job_urls(job_urls, resume_path, candidate_profile):
+def rank_job_urls(job_urls, resume_path, candidate_profile, search_query=None):
     resume_text = extract_resume_text(Path(resume_path).expanduser())
     ranked_jobs = []
 
@@ -375,7 +375,7 @@ def rank_job_urls(job_urls, resume_path, candidate_profile):
                 )
                 continue
 
-            score, reasons = score_job_context(job_context, resume_text, candidate_profile)
+            score, reasons = score_job_context(job_context, resume_text, candidate_profile, search_query=search_query)
             ranked_jobs.append(
                 {
                     "url": job_url,
@@ -631,14 +631,11 @@ def generate_ollama_text(prompt, model=None):
 
 
 def build_contact_html(candidate_profile):
-    return (
-        "<h2>Contact Information</h2>"
-        f"<p>Email: {html.escape(candidate_profile['email'])}<br>"
-        f"Phone: {html.escape(candidate_profile['phone'])}<br>"
-        f"LinkedIn: {html.escape(candidate_profile['linkedin_url'])}<br>"
-        f"GitHub: {html.escape(candidate_profile['github_url'])}<br>"
-        f"Location: {html.escape(candidate_profile['location'])}</p>"
-    )
+    fields = (("Email", "email"), ("Phone", "phone"), ("LinkedIn", "linkedin_url"),
+              ("GitHub", "github_url"), ("Location", "location"))
+    lines = [f"{label}: {html.escape(candidate_profile.get(key, ''))}"
+             for label, key in fields if candidate_profile.get(key)]
+    return "<h2>Contact Information</h2><p>" + "<br>".join(lines) + "</p>"
 
 
 def wrap_resume_html(document_title, contact_html, body_html):
@@ -1203,9 +1200,9 @@ def load_job_urls(job_url, job_urls_file, job_search_query=None, job_search_loca
     return deduplicated
 
 
-def preview_ranked_jobs(job_urls, resume_path):
+def preview_ranked_jobs(job_urls, resume_path, search_query=None):
     candidate_profile = get_candidate_profile()
-    ranked_jobs = rank_job_urls(job_urls, resume_path, candidate_profile)
+    ranked_jobs = rank_job_urls(job_urls, resume_path, candidate_profile, search_query=search_query)
     eligible_ranked_jobs = [item for item in ranked_jobs if item["eligible"]]
     target_count = min(get_daily_application_target(), len(eligible_ranked_jobs))
 
@@ -1242,7 +1239,7 @@ def generate_docs_only(job_url, resume_path):
     return True
 
 
-async def run_job_plan(job_urls, resume_path, docs_only=False):
+async def run_job_plan(job_urls, resume_path, docs_only=False, search_query=None):
     if docs_only:
         all_generated = True
         for job_url in job_urls:
@@ -1266,7 +1263,7 @@ async def run_job_plan(job_urls, resume_path, docs_only=False):
         return count_successful_applications_today() >= target
 
     candidate_profile = get_candidate_profile()
-    ranked_jobs = rank_job_urls(job_urls, resume_path, candidate_profile)
+    ranked_jobs = rank_job_urls(job_urls, resume_path, candidate_profile, search_query=search_query)
     eligible_ranked_jobs = [item for item in ranked_jobs if item["eligible"]]
 
     if not eligible_ranked_jobs:
@@ -1396,7 +1393,9 @@ if __name__ == "__main__":
         raise SystemExit(0)
 
     target_job_url = args.job_url or os.getenv("TARGET_JOB_URL", "https://example.com/apply")
-    my_tailored_pdf = args.resume_path or os.getenv("RESUME_PATH", "wondi.pdf")
+    my_tailored_pdf = args.resume_path or os.getenv("RESUME_PATH", "").strip()
+    if not my_tailored_pdf and not (args.smoke_test or os.getenv("BROWSER_SMOKE_TEST", "0") == "1"):
+        exit_with_error(ConfigurationError("Provide a resume PDF with --resume or set RESUME_PATH."))
 
     try:
         job_urls = load_job_urls(
@@ -1430,7 +1429,7 @@ if __name__ == "__main__":
 
     if args.discover_only:
         try:
-            success = preview_ranked_jobs(job_urls, my_tailored_pdf)
+            success = preview_ranked_jobs(job_urls, my_tailored_pdf, search_query=args.job_search_query)
         except BOUNDARY_ERRORS as exc:
             exit_with_error(exc)
 
@@ -1440,7 +1439,7 @@ if __name__ == "__main__":
         asyncio.run(smoke_test_browser())
     else:
         try:
-            success = asyncio.run(run_job_plan(job_urls, my_tailored_pdf, docs_only=False))
+            success = asyncio.run(run_job_plan(job_urls, my_tailored_pdf, docs_only=False, search_query=args.job_search_query))
         except BOUNDARY_ERRORS as exc:
             exit_with_error(exc)
         except Exception as exc:

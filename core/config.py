@@ -81,16 +81,13 @@ def split_csv_env(name, fallback=""):
 
 
 def get_preferred_role_keywords():
-    return split_csv_env(
-        "PREFERRED_ROLE_KEYWORDS",
-        "snowflake,data engineer,database administrator,data platform,cloud data operations,sql server",
-    )
+    return split_csv_env("PREFERRED_ROLE_KEYWORDS")
 
 
 def get_preferred_location_keywords(candidate_profile):
     return split_csv_env(
         "PREFERRED_LOCATION_KEYWORDS",
-        f"{candidate_profile['location']},Dallas,Texas,Remote,Hybrid",
+        candidate_profile.get("location", ""),
     )
 
 

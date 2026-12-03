@@ -86,4 +86,4 @@ def test_allowlist_and_csv_parsing(monkeypatch):
 
 def test_preferred_location_keywords_default_includes_profile_location():
     keywords = config.get_preferred_location_keywords({"location": "Austin"})
-    assert keywords == ["Austin", "Dallas", "Texas", "Remote", "Hybrid"]
+    assert keywords == ["Austin"]

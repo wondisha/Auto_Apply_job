@@ -12,6 +12,7 @@ PROFILE_ENV_VARS = {
     "location": "CANDIDATE_LOCATION",
     "sponsorship_needed": "CANDIDATE_SPONSORSHIP_NEEDED",
 }
+OPTIONAL_PROFILE_FIELDS = {"linkedin_url", "github_url"}
 
 
 def get_candidate_profile():
@@ -23,10 +24,15 @@ def validate_candidate_profile(candidate_profile=None):
     missing = [
         env_name
         for profile_key, env_name in PROFILE_ENV_VARS.items()
-        if not profile.get(profile_key, "").strip()
+        if profile_key not in OPTIONAL_PROFILE_FIELDS
+        and (not profile.get(profile_key, "").strip()
         or "<" in profile.get(profile_key, "")
-        or ">" in profile.get(profile_key, "")
+        or ">" in profile.get(profile_key, ""))
     ]
+    missing.extend(
+        env_name for key, env_name in PROFILE_ENV_VARS.items()
+        if key in OPTIONAL_PROFILE_FIELDS and ("<" in profile.get(key, "") or ">" in profile.get(key, ""))
+    )
     if missing:
         variables = ", ".join(missing)
         raise ConfigurationError(

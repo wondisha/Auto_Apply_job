@@ -66,3 +66,9 @@ def test_validate_accepts_explicit_profile_case_insensitive():
     explicit = {key: "x" for key in profile.PROFILE_ENV_VARS}
     explicit["sponsorship_needed"] = "YES"
     assert profile.validate_candidate_profile(explicit) is explicit
+
+
+def test_social_profiles_optional(valid_env, monkeypatch):
+    monkeypatch.delenv("CANDIDATE_GITHUB_URL")
+    monkeypatch.delenv("CANDIDATE_LINKEDIN_URL")
+    assert profile.validate_candidate_profile()["github_url"] == ""
