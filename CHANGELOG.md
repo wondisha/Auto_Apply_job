@@ -7,6 +7,8 @@
 - Bind the unauthenticated Streamlit app to loopback and identify the API as experimental.
 - Require an approved employer name instead of trusting page text; upload only the supplied
   resume and preserve configured browser profiles.
+- Add pasted job-board URL preview and Schema.org JobPosting extraction; automatic search
+  remains LinkedIn-only without authorized board APIs.
 - Pin direct dependencies to a compatible browser-use version and add Windows/Python 3.13 CI.
 
 ## 2026-06-20

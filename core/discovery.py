@@ -1,6 +1,6 @@
 import os
 import re
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 import requests
 
@@ -11,6 +11,25 @@ from core.logging_config import get_logger
 logger = get_logger(__name__)
 
 SUPPORTED_SEARCH_PORTALS = {"linkedin"}
+
+
+def parse_job_urls(raw_urls):
+    """Parse newline-separated job posting URLs from any job board."""
+    urls = []
+    seen = set()
+    for line_number, raw_line in enumerate(raw_urls.splitlines(), start=1):
+        url = raw_line.strip()
+        if not url or url.startswith("#"):
+            continue
+        parsed = urlparse(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+            raise ConfigurationError(f"Invalid job URL on line {line_number}; use a full http(s) URL.")
+        if url not in seen:
+            urls.append(url)
+            seen.add(url)
+    if not urls:
+        raise ConfigurationError("Paste at least one job URL, one per line.")
+    return urls
 
 
 def build_linkedin_search_url(search_query, search_location, start=0):

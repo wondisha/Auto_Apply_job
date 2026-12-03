@@ -9,6 +9,7 @@ make mistakes; check every posting and application on the employer's site.
 ## What's New
 
 - Automatic LinkedIn job discovery from a search query
+- Paste-in URL preview for Indeed, Glassdoor, Mercor, company career pages, and other boards
 - Ranked preview mode with `--discover-only`
 - Improved LinkedIn guest result extraction and ranking flow
 - Better local-model runtime controls for timeout, thinking, and vision behavior
@@ -124,6 +125,15 @@ Discover matching jobs from LinkedIn and preview the best fits without applying:
 python .\apply_agent.py --discover-only --job-search-query "data engineer" --job-search-location "Texas" --resume "wondi.pdf"
 ```
 
+For other job boards, paste public posting URLs into the Streamlit **Discover** tab or put
+them one per line in `jobs.txt` and pass `--job-urls-file`. The dashboard extracts employer,
+role, and description from Schema.org `JobPosting` data when a posting page provides it.
+Portal search-page scraping is not implemented for Indeed, Glassdoor, or Mercor; this project
+does not currently integrate their official search APIs or feeds. LinkedIn search uses its
+public guest endpoint and may stop working if LinkedIn changes it.
+Some portals restrict automated access to individual postings; use a public listing URL or
+the employer's own careers page if the portal blocks the preview request.
+
 Discover matching jobs from LinkedIn and feed them directly into the verified top-5 apply flow:
 
 ```powershell
@@ -151,6 +161,7 @@ In batch mode, the script now:
 
 - screens every URL first
 - can auto-discover LinkedIn job URLs from a search query
+- accepts manually pasted or file-provided job URLs from other portals
 - filters out non-verified postings when verified-only mode is on
 - scores verified postings against preferred roles, locations, and resume overlap
 - selects only the highest-ranked jobs up to `DAILY_APPLICATION_TARGET`

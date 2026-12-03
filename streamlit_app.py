@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,10 +11,11 @@ from apply_agent import (
     list_recent_application_events,
     load_question_memory,
     load_job_urls,
-    preview_ranked_jobs,
     resolve_application_attempt,
+    rank_job_urls,
     save_question_memory,
 )
+from core.discovery import parse_job_urls
 
 
 st.set_page_config(page_title="Auto Apply Job", layout="wide")
@@ -24,6 +26,11 @@ if st.get_option("server.address") not in {"127.0.0.1", "::1"}:
 
 
 APP_ROOT = Path(__file__).resolve().parent
+
+
+def get_default_resume_path():
+    resume_path = Path(os.getenv("RESUME_PATH", "wondi.pdf")).expanduser()
+    return str(resume_path if resume_path.is_absolute() else APP_ROOT / resume_path)
 
 
 def run_cli_command(arguments):
@@ -101,26 +108,59 @@ def render_dashboard():
 
 def render_discovery():
     st.subheader("Discover and Rank Jobs")
-    default_resume = str((Path(__file__).with_name("wondi.pdf")).resolve())
-    query = st.text_input("Job search query", value="data engineer")
-    location = st.text_input("Location", value="Texas")
+    default_resume = get_default_resume_path()
+    source = st.radio("Job source", ["LinkedIn search", "Paste links from any job portal"], horizontal=True)
+    if source == "LinkedIn search":
+        query = st.text_input("Job search query", value="data engineer")
+        location = st.text_input("Location", value="Texas")
+        raw_urls = None
+    else:
+        st.caption(
+            "Paste public job-posting URLs from Indeed, Glassdoor, Mercor, company career sites, "
+            "or another portal, one per line. This does not scrape portal search pages."
+        )
+        raw_urls = st.text_area("Job posting URLs", placeholder="https://example.com/jobs/123\nhttps://example.org/careers/456")
     resume_path = st.text_input("Resume path", value=default_resume)
 
-    if st.button("Preview ranked jobs"):
+    if st.button("Preview ranked jobs", key="preview_jobs"):
         try:
-            job_urls = load_job_urls(None, None, job_search_query=query, job_search_location=location, job_search_portal="linkedin")
-            success = preview_ranked_jobs(job_urls, resume_path)
-            if success:
-                st.success(f"Discovered and ranked {len(job_urls)} jobs. Check the terminal output for detailed ranking reasons.")
+            if raw_urls is None:
+                job_urls = load_job_urls(
+                    None, None, job_search_query=query, job_search_location=location,
+                    job_search_portal="linkedin",
+                )
             else:
-                st.warning("No verified jobs qualified in the ranked preview.")
+                job_urls = parse_job_urls(raw_urls)
+            ranked_jobs = rank_job_urls(job_urls, resume_path, get_candidate_profile())
+            st.dataframe(
+                [
+                    {
+                        "Eligible": "Yes" if item["eligible"] else "No",
+                        "Score": item["score"],
+                        "Company": item["job_context"].get("company_name", "Unknown Company"),
+                        "Role": item["job_context"].get("job_title", item["url"]),
+                        "Reason": "; ".join(item["reasons"]),
+                        "URL": item["url"],
+                    }
+                    for item in ranked_jobs
+                ],
+                use_container_width=True,
+            )
+            eligible = sum(item["eligible"] for item in ranked_jobs)
+            if eligible:
+                st.success(f"{eligible} of {len(ranked_jobs)} jobs qualified.")
+            else:
+                st.warning(
+                    "No jobs qualified. Check each row's reason. Add independently checked employer names "
+                    "to VERIFIED_COMPANY_ALLOWLIST in .env, or confirm the posting page is accessible."
+                )
         except Exception as exc:
             st.error(str(exc))
 
 
 def render_documents():
     st.subheader("Generate Prep Pack")
-    default_resume = str((Path(__file__).with_name("wondi.pdf")).resolve())
+    default_resume = get_default_resume_path()
     job_url = st.text_input("Job URL", value="https://www.linkedin.com/jobs/view/senior-data-engineer-at-hcltech-4414046431")
     resume_path = st.text_input("Resume path", value=default_resume, key="docs_resume_path")
 
@@ -135,7 +175,7 @@ def render_documents():
 
 def render_run_controls():
     st.subheader("Run Application Flows")
-    default_resume = str((Path(__file__).with_name("wondi.pdf")).resolve())
+    default_resume = get_default_resume_path()
     single_job_url = st.text_input(
         "Single job URL",
         value="https://www.linkedin.com/jobs/view/senior-data-engineer-at-hcltech-4414046431",

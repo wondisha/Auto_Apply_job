@@ -52,6 +52,12 @@ python .\apply_agent.py --discover-only --job-search-query "data engineer" --job
 This previews the highest-fit jobs with approved employer names without applying. Independently
 check each URL and employer; a matching name does not prove a posting is legitimate.
 
+For Indeed, Glassdoor, Mercor, and other job sites, paste public posting URLs in the
+Streamlit **Discover** tab or put them in `jobs.txt` for `--job-urls-file`. Discovery
+searches only LinkedIn; official APIs/feeds for the other boards are not integrated. When a
+posting page exposes Schema.org `JobPosting` data, its employer and role are extracted for
+review and allowlist matching.
+
 If the preview looks good, run the same search without `--discover-only`:
 
 ```powershell
