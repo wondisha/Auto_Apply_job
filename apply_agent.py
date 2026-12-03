@@ -517,6 +517,44 @@ def fetch_job_posting_context(job_url):
     title_text = html.unescape(title_match.group(1)).strip() if title_match else job_url
     description_text = html.unescape(description_match.group(1)).strip() if description_match else ""
     company_name, job_title = extract_job_identity(title_text)
+    for raw_data in re.findall(
+        r'<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+        html_text,
+        flags=re.IGNORECASE | re.DOTALL,
+    ):
+        try:
+            structured_data = json.loads(html.unescape(raw_data).strip())
+        except (json.JSONDecodeError, TypeError):
+            continue
+        pending = [structured_data]
+        while pending:
+            item = pending.pop()
+            if isinstance(item, list):
+                pending.extend(item)
+                continue
+            if not isinstance(item, dict):
+                continue
+            graph = item.get("@graph")
+            pending.extend(graph if isinstance(graph, list) else [graph] if graph else [])
+            types = item.get("@type", [])
+            if isinstance(types, str):
+                types = [types]
+            if not any(str(value).rstrip("/").endswith("JobPosting") for value in types):
+                continue
+            title = item.get("title")
+            organization = item.get("hiringOrganization")
+            if isinstance(organization, dict):
+                organization = organization.get("name")
+            if title:
+                job_title = html.unescape(str(title)).strip()
+            if organization:
+                company_name = html.unescape(str(organization)).strip()
+            if item.get("description"):
+                description_text = strip_html_tags(str(item["description"]))
+            break
+        else:
+            continue
+        break
     page_text = strip_html_tags(html_text)
 
     return {

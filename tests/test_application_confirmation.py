@@ -109,3 +109,33 @@ def test_generated_resume_is_not_automatically_uploaded(monkeypatch):
     )
     package = apply_agent.prepare_application_package("https://example.org/job", "original.pdf", {})
     assert package["upload_resume_path"] == "original.pdf"
+
+
+def test_job_posting_json_ld_extracts_company_title_and_description(monkeypatch):
+    import json
+
+    payload = {
+        "@context": "https://schema.org",
+        "@graph": [{
+            "@type": "JobPosting",
+            "title": "Senior Data Engineer",
+            "hiringOrganization": {"@type": "Organization", "name": "Acme Data"},
+            "description": "<p>Build reliable <strong>Snowflake</strong> pipelines.</p>",
+        }],
+    }
+
+    class Response:
+        text = (
+            "<html><head><title>Careers</title></head><body>"
+            f'<script type="application/ld+json">{json.dumps(payload)}</script>'
+            "</body></html>"
+        )
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(apply_agent.requests, "get", lambda *args, **kwargs: Response())
+    context = apply_agent.fetch_job_posting_context("https://jobs.example.org/posting")
+    assert context["job_title"] == "Senior Data Engineer"
+    assert context["company_name"] == "Acme Data"
+    assert context["description"] == "Build reliable Snowflake pipelines."

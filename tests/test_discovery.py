@@ -36,6 +36,24 @@ def test_extract_job_urls_empty():
     assert discovery.extract_job_urls_from_search_html("<html></html>") == []
 
 
+def test_parse_job_urls_accepts_multiple_portals_and_deduplicates():
+    urls = discovery.parse_job_urls(
+        "# from several job boards\n"
+        "https://www.indeed.com/viewjob?jk=abc\n"
+        "https://www.mercor.com/jobs/123\n"
+        "https://www.indeed.com/viewjob?jk=abc\n"
+        "https://www.glassdoor.com/job-listing/role-JV_IC1147401_KO0,4.htm\n"
+    )
+    assert len(urls) == 3
+    assert "https://www.mercor.com/jobs/123" in urls
+
+
+@pytest.mark.parametrize("value", ["", "not-a-url", "file:///tmp/job", "https://user:pass@example.com/job"])
+def test_parse_job_urls_rejects_invalid_or_empty_input(value):
+    with pytest.raises(ValueError):
+        discovery.parse_job_urls(value)
+
+
 class FakeResponse:
     def __init__(self, text):
         self.text = text
