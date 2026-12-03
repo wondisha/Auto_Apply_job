@@ -1,9 +1,8 @@
-browser-use
-python-dotenv
-requests
-pypdf
-langchain-google-genai
-streamlit
-fastapi
-uvicorn
-PyJWT
+browser-use==0.13.14
+python-dotenv==1.2.2
+requests==2.33.0
+pypdf==6.16.2
+streamlit==1.68.0
+fastapi==0.165.1
+uvicorn==0.55.0
+PyJWT==2.15.1

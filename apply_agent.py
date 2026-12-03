@@ -53,17 +53,10 @@ configure_logging()
 logger = get_logger(__name__)
 
 STATUS_FILE = Path(__file__).with_name(".agent_status.json")
-APPLICATION_LOG_FILE = Path(__file__).with_name(".application_history.json")
 DEFAULT_USER_ID = "local"
 APPLICATION_DB_FILE = Path(__file__).with_name(".application_data.sqlite3")
 QUESTION_MEMORY_FILE = Path(__file__).with_name(".question_memory.json")
 ARTIFACTS_ROOT = Path(__file__).with_name("artifacts")
-VERIFIED_MARKERS = (
-    "verified company",
-    "verified employer",
-    "linkedin verified",
-    "verified hiring",
-)
 
 
 def resolve_ollama_executable():
@@ -544,12 +537,7 @@ def classify_company_verification(job_context):
     if company_name and company_name in allowlist:
         return True, "allowlist"
 
-    combined_text = f"{job_context['page_title']}\n{job_context['description']}\n{job_context['page_text']}\n{job_context['page_html']}".lower()
-    for marker in VERIFIED_MARKERS:
-        if marker in combined_text:
-            return True, f"marker:{marker}"
-
-    return False, "no verified marker found"
+    return False, "employer is not on the user-approved allowlist"
 
 
 def extract_resume_text(resume_path):
@@ -757,71 +745,118 @@ Source resume text:
     }
 
 
-def load_application_history():
-    return read_json_file(APPLICATION_LOG_FILE, {"applications": []})
+def _insert_application_event(connection, job_context, status, reason, artifacts, user_id):
+    return connection.execute(
+        """
+        INSERT INTO applications (
+            timestamp, status, reason, url, company_name, job_title, verified, verification_source,
+            score, source, artifacts_json, gap_analysis_json, user_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            datetime.now().isoformat(timespec="seconds"),
+            status,
+            reason,
+            job_context.get("url"),
+            job_context.get("company_name"),
+            job_context.get("job_title"),
+            1 if job_context.get("verified") else 0,
+            job_context.get("verification_source"),
+            job_context.get("score"),
+            job_context.get("source", "runtime"),
+            json.dumps(artifacts or {}),
+            json.dumps((artifacts or {}).get("gap_analysis")) if (artifacts or {}).get("gap_analysis") else None,
+            user_id,
+        ),
+    ).lastrowid
 
 
 def record_application_event(job_context, status, reason=None, artifacts=None, user_id=DEFAULT_USER_ID):
     initialize_application_store()
-    history = load_application_history()
-    event = {
-        "timestamp": datetime.now().isoformat(timespec="seconds"),
-        "status": status,
-        "reason": reason,
-        "url": job_context.get("url"),
-        "company_name": job_context.get("company_name"),
-        "job_title": job_context.get("job_title"),
-        "verified": job_context.get("verified"),
-        "verification_source": job_context.get("verification_source"),
-        "artifacts": artifacts or {},
-    }
-    history.setdefault("applications", []).append(event)
-    write_json_file(APPLICATION_LOG_FILE, history)
-
     with get_db_connection() as connection:
-        connection.execute(
-            """
-            INSERT INTO applications (
-                timestamp, status, reason, url, company_name, job_title, verified, verification_source,
-                score, source, artifacts_json, gap_analysis_json, user_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                event["timestamp"],
-                status,
-                reason,
-                event["url"],
-                event["company_name"],
-                event["job_title"],
-                1 if event["verified"] else 0,
-                event["verification_source"],
-                job_context.get("score"),
-                job_context.get("source", "runtime"),
-                json.dumps(event["artifacts"]),
-                json.dumps((artifacts or {}).get("gap_analysis")) if (artifacts or {}).get("gap_analysis") else None,
-                user_id,
-            ),
+        return _insert_application_event(connection, job_context, status, reason, artifacts, user_id)
+
+
+def application_url_key(url):
+    parsed = urlparse(url)
+    if (parsed.hostname or "").lower() in {"linkedin.com", "www.linkedin.com"}:
+        match = re.search(r"/jobs/view/(?:[^/?]*-)?(\d+)/?$", parsed.path, re.IGNORECASE)
+        if match:
+            return f"linkedin-job:{match.group(1)}"
+    return url
+
+
+def start_application_attempt(job_context, artifacts):
+    """Reserve a job before browser actions; unresolved outcomes block another attempt."""
+    initialize_application_store()
+    key = application_url_key(job_context["url"])
+    with get_db_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        daily_count = connection.execute(
+            "SELECT COUNT(*) FROM applications WHERE user_id = ? AND substr(timestamp, 1, 10) = ? "
+            "AND status IN ('pending_confirmation', 'success')",
+            (DEFAULT_USER_ID, date.today().isoformat()),
+        ).fetchone()[0]
+        if daily_count >= get_daily_application_target():
+            raise ApplicationRunError("Daily application target reached, including unresolved attempts.")
+        rows = connection.execute(
+            "SELECT url FROM applications WHERE user_id = ? AND status IN ('pending_confirmation', 'success')",
+            (DEFAULT_USER_ID,),
+        ).fetchall()
+        if any(row["url"] and application_url_key(row["url"]) == key for row in rows):
+            raise ApplicationRunError(
+                "This job already has a confirmed or unresolved application. Review application history before retrying."
+            )
+        return _insert_application_event(
+            connection, job_context, "pending_confirmation",
+            "Review the employer's confirmation before resolving this attempt.", artifacts, DEFAULT_USER_ID,
         )
 
 
+def resolve_application_attempt(attempt_id, submitted):
+    initialize_application_store()
+    with get_db_connection() as connection:
+        cursor = connection.execute(
+            "UPDATE applications SET status = ?, reason = ? "
+            "WHERE id = ? AND user_id = ? AND status = 'pending_confirmation'",
+            ("success" if submitted else "not_submitted",
+             "Manually confirmed by user." if submitted else "User confirmed no application was submitted.",
+             attempt_id, DEFAULT_USER_ID),
+        )
+        if cursor.rowcount != 1:
+            raise ApplicationRunError("Pending application attempt not found or already resolved.")
+
+
 def count_successful_applications_today():
-    today = date.today().isoformat()
-    history = load_application_history()
-    return sum(
-        1
-        for entry in history.get("applications", [])
-        if entry.get("status") == "success" and str(entry.get("timestamp", "")).startswith(today)
-    )
+    return count_daily_attempts(("success",))
 
 
-def list_recent_application_events(limit=100, user_id=None):
+def count_daily_attempts(statuses):
+    initialize_application_store()
+    placeholders = ", ".join("?" for _ in statuses)
+    with get_db_connection() as connection:
+        return connection.execute(
+            f"SELECT COUNT(*) FROM applications WHERE user_id = ? AND substr(timestamp, 1, 10) = ? "
+            f"AND status IN ({placeholders})",
+            (DEFAULT_USER_ID, date.today().isoformat(), *statuses),
+        ).fetchone()[0]
+
+
+def list_recent_application_events(limit=100, user_id=None, status=None):
     """List recent events; when ``user_id`` is given only that user's rows are returned."""
     initialize_application_store()
-    where, params = ("WHERE user_id = ?", [user_id]) if user_id is not None else ("", [])
+    filters, params = [], []
+    if user_id is not None:
+        filters.append("user_id = ?")
+        params.append(user_id)
+    if status is not None:
+        filters.append("status = ?")
+        params.append(status)
+    where = "WHERE " + " AND ".join(filters) if filters else ""
     with get_db_connection() as connection:
         rows = connection.execute(
             f"""
-            SELECT timestamp, status, reason, url, company_name, job_title, verified,
+            SELECT id, timestamp, status, reason, url, company_name, job_title, verified,
                    verification_source, score, source, artifacts_json, gap_analysis_json
             FROM applications
             {where}
@@ -835,6 +870,7 @@ def list_recent_application_events(limit=100, user_id=None):
     for row in rows:
         events.append(
             {
+                "id": row["id"],
                 "timestamp": row["timestamp"],
                 "status": row["status"],
                 "reason": row["reason"],
@@ -956,12 +992,12 @@ def build_agent_task(job_url, candidate_profile, upload_resume_path):
     question_memory_context = build_question_memory_context()
     return (
         f"Navigate to {job_url}. "
-        f"Before applying, confirm the employer appears verified on the page. If verification is missing or ambiguous, stop without applying. "
+        "Before applying, check the employer and job details. If they are ambiguous or inconsistent, stop without applying. "
         f"Fill the application using this candidate profile: {candidate_profile}. "
         f"Upload {upload_resume_path}. "
         f"{question_memory_context} "
         "Do not invent answers. If any required field cannot be answered from the provided data, stop and report the blocker. "
-        "Submit only if the posting is from a verified company and the form is complete."
+        "Submit only if the employer and posting match and the form is complete."
     )
 
 
@@ -996,9 +1032,8 @@ def prepare_application_package(job_url, resume_path, candidate_profile):
         }
 
     artifacts = generate_application_documents(job_context, Path(resume_path).expanduser(), candidate_profile)
-    upload_resume_path = artifacts.get("tailored_resume_pdf_path") or str(Path(resume_path).expanduser())
-    if not artifacts.get("tailored_resume_pdf_path"):
-        logger.warning("Tailored resume PDF was not rendered. Using the original PDF for upload; tailored HTML was still generated.")
+    upload_resume_path = str(Path(resume_path).expanduser())
+    logger.info("Using the supplied resume for upload; review generated documents separately.")
 
     return {
         "job_context": job_context,
@@ -1024,9 +1059,6 @@ async def run_application_agent(job_url, resume_path):
     browser_executable = resolve_browser_executable()
     profile_path, cleanup_profile = resolve_browser_profile_dir()
 
-    if not cleanup_profile:
-        cleanup_browser(profile_path)
-
     browser = Browser(
         executable_path=browser_executable,
         headless=os.getenv("BROWSER_HEADLESS", "true").lower() not in {"0", "false", "no"},
@@ -1040,98 +1072,35 @@ async def run_application_agent(job_url, resume_path):
             logger.info(f"Fallback LLM enabled: provider={fallback_llm.provider}, model={fallback_llm.model}")
 
         task = build_agent_task(job_url, candidate_profile, os.path.abspath(package["upload_resume_path"]))
-        max_retries = int(os.getenv("AGENT_MAX_RETRIES", "3"))
         llm_timeout = get_agent_llm_timeout_seconds()
         step_timeout = get_agent_step_timeout_seconds()
         use_thinking = should_use_agent_thinking()
         use_vision = should_use_agent_vision()
 
-        for attempt in range(max_retries):
-            agent = Agent(
-                task=task,
-                llm=llm,
-                fallback_llm=fallback_llm,
-                browser=browser,
-                llm_timeout=llm_timeout,
-                step_timeout=step_timeout,
-                use_thinking=use_thinking,
-                use_vision=use_vision,
-            )
-            if not hasattr(agent, "_task_start_time"):
-                agent._task_start_time = time.time()
-            logger.info(f"Starting agent (Attempt {attempt + 1})")
-
-            try:
-                history = await agent.run()
-            except Exception as exc:
-                error_msg = str(exc)
-                if is_quota_error(error_msg) and attempt < max_retries - 1:
-                    wait_time = extract_retry_delay_seconds(error_msg)
-                    if wait_time is None or wait_time <= 0:
-                        wait_time = min(30 * (attempt + 1), 300)
-                    logger.warning(f"Quota exhausted before completion. Sleeping for {wait_time:.1f} seconds...")
-                    await asyncio.sleep(wait_time + 2)
-                    continue
-
-                logger.error(f"Unexpected error: {error_msg}")
-                record_application_event(job_context, "failed", reason=error_msg, artifacts=package["artifacts"])
-                return False
-
-            if history.is_successful():
-                clear_status_record()
-                record_application_event(job_context, "success", artifacts=package["artifacts"])
-                logger.info("Application workflow complete!")
-                print_daily_progress()
-                return True
-
-            history_errors = summarize_history_errors(history)
-            if history_errors:
-                error_msg = "\n".join(history_errors[-3:])
-                if is_quota_error(error_msg):
-                    if is_daily_quota_exhausted(error_msg):
-                        save_status_record(
-                            {
-                                "daily_quota_exhausted": True,
-                                "provider": "google",
-                                "model": os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
-                                "last_error": error_msg,
-                            }
-                        )
-                        record_application_event(job_context, "failed", reason=error_msg, artifacts=package["artifacts"])
-                        logger.warning("Gemini daily free-tier quota exhausted. Retry tomorrow or switch to a billed API key/model.")
-                        return False
-
-                    if attempt < max_retries - 1:
-                        wait_time = extract_retry_delay_seconds(error_msg)
-                        if wait_time is None or wait_time <= 0:
-                            wait_time = min(30 * (attempt + 1), 300)
-                        logger.warning(f"Gemini rate limit hit. Sleeping for {wait_time:.1f} seconds before retry...")
-                        await asyncio.sleep(wait_time + 2)
-                        continue
-
-                    logger.warning("Gemini quota exhausted and retry budget reached.")
-                    save_status_record(
-                        {
-                            "daily_quota_exhausted": False,
-                            "provider": "google",
-                            "model": os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
-                            "last_error": error_msg,
-                        }
-                    )
-                    record_application_event(job_context, "failed", reason=error_msg, artifacts=package["artifacts"])
-                    return False
-
-                save_status_record({"daily_quota_exhausted": False, "last_error": error_msg})
-                record_application_event(job_context, "failed", reason=error_msg, artifacts=package["artifacts"])
-                logger.error(f"Agent stopped with errors:\n{error_msg}")
-                return False
-
-            message = "Agent stopped without completing the task."
-            save_status_record({"daily_quota_exhausted": False, "last_error": message})
-            record_application_event(job_context, "failed", reason=message, artifacts=package["artifacts"])
-            logger.warning(f"{message}")
-            return False
-
+        agent = Agent(
+            task=task,
+            llm=llm,
+            fallback_llm=fallback_llm,
+            browser=browser,
+            available_file_paths=[os.path.abspath(package["upload_resume_path"])],
+            llm_timeout=llm_timeout,
+            step_timeout=step_timeout,
+            use_thinking=use_thinking,
+            use_vision=use_vision,
+        )
+        if not hasattr(agent, "_task_start_time"):
+            agent._task_start_time = time.time()
+        attempt_id = start_application_attempt(job_context, package["artifacts"])
+        try:
+            history = await agent.run()
+            if not history.is_successful():
+                logger.warning("Agent did not report success: %s", "; ".join(summarize_history_errors(history)))
+        except Exception as exc:
+            logger.error("Agent run failed: %s", exc)
+        logger.warning(
+            "Application attempt %s requires manual confirmation. Check the employer before resolving it.",
+            attempt_id,
+        )
         return False
     finally:
         await browser.close()
@@ -1250,13 +1219,13 @@ async def run_job_plan(job_urls, resume_path, docs_only=False):
         return await run_application_agent(job_urls[0], resume_path)
 
     target = get_daily_application_target()
-    starting_successes = count_successful_applications_today()
-    remaining_target = max(target - starting_successes, 0)
+    starting_attempts = count_daily_attempts(("success", "pending_confirmation"))
+    remaining_target = max(target - starting_attempts, 0)
     logger.info(f"Starting batch run with {len(job_urls)} URLs. Daily target: {target}")
 
-    if starting_successes >= target:
-        logger.info("Daily target already met. No new applications will be submitted.")
-        return True
+    if starting_attempts >= target:
+        logger.warning("Daily target reached, including unresolved attempts. No new applications will be submitted.")
+        return count_successful_applications_today() >= target
 
     candidate_profile = get_candidate_profile()
     ranked_jobs = rank_job_urls(job_urls, resume_path, candidate_profile)
@@ -1288,7 +1257,7 @@ async def run_job_plan(job_urls, resume_path, docs_only=False):
         )
 
     for item in selected_jobs:
-        if count_successful_applications_today() >= target:
+        if count_daily_attempts(("success", "pending_confirmation")) >= target:
             break
         await run_application_agent(item["url"], resume_path)
 
@@ -1321,6 +1290,11 @@ def parse_cli_args():
         help="Portal to search for jobs automatically. Currently supports: linkedin.",
     )
     parser.add_argument("--resume", dest="resume_path", help="Path to the resume PDF to upload.")
+    parser.add_argument("--resolve-attempt", type=int, help="Resolve a pending application attempt by ID.")
+    parser.add_argument(
+        "--outcome", choices=("submitted", "not-submitted"),
+        help="Manual outcome for --resolve-attempt, after checking the employer's site.",
+    )
     parser.add_argument(
         "--preflight",
         action="store_true",
@@ -1372,6 +1346,16 @@ def exit_with_error(exc):
 
 if __name__ == "__main__":
     args = parse_cli_args()
+
+    if args.resolve_attempt is not None or args.outcome is not None:
+        if args.resolve_attempt is None or args.outcome is None:
+            exit_with_error(ConfigurationError("--resolve-attempt and --outcome must be provided together."))
+        try:
+            resolve_application_attempt(args.resolve_attempt, args.outcome == "submitted")
+        except BOUNDARY_ERRORS as exc:
+            exit_with_error(exc)
+        logger.info("Attempt %s resolved as %s.", args.resolve_attempt, args.outcome)
+        raise SystemExit(0)
 
     target_job_url = args.job_url or os.getenv("TARGET_JOB_URL", "https://example.com/apply")
     my_tailored_pdf = args.resume_path or os.getenv("RESUME_PATH", "wondi.pdf")

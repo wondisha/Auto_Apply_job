@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Require manual resolution of browser runs; reserve pending attempts against the daily
+  target and block retries of pending or confirmed jobs.
+- Bind the unauthenticated Streamlit app to loopback and identify the API as experimental.
+- Require an approved employer name instead of trusting page text; upload only the supplied
+  resume and preserve configured browser profiles.
+- Pin direct dependencies to a compatible browser-use version and add Windows/Python 3.13 CI.
+
 ## 2026-06-20
 
 ### Added

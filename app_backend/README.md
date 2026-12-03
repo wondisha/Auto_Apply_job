@@ -1,6 +1,9 @@
 # App Backend Scaffold
 
 This folder is a scaffold for a more serious app version of the project.
+It is experimental, separate from the local CLI and Streamlit app, and not suitable
+for hosted or multi-user production. `/jobs/apply` returns HTTP 501; API profiles
+are not used by the CLI.
 
 ## Goals
 

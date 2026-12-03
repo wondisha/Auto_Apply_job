@@ -2,6 +2,10 @@
 
 Automates job-application prep and browser submission with local fallback LLM support.
 
+**Scope:** local, single-user use only. The dashboard is unauthenticated and is not suitable
+for hosting, shared machines, or exposure through a proxy or tunnel. Browser automation can
+make mistakes; check every posting and application on the employer's site.
+
 ## What's New
 
 - Automatic LinkedIn job discovery from a search query
@@ -17,7 +21,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release details.
 The project is designed for a single candidate workflow:
 
 - validate a real job posting URL
-- reject non-verified companies unless explicitly allowlisted
+- require an explicitly approved employer name by default
 - generate a tailored resume artifact from the job post
 - generate interview preparation notes for each job
 - use Gemini as the primary model and automatically fall back to Ollama when Gemini quota is exhausted
@@ -28,7 +32,7 @@ The project is designed for a single candidate workflow:
 - Browser preflight for Chrome or Edge
 - Native `browser_use.Agent` fallback LLM support
 - Local Ollama fallback using `qwen2.5:3b`
-- Verified-company policy with allowlist override
+- Employer-name allowlist
 - Automatic LinkedIn job discovery from a search query
 - Ranking verified jobs and selecting the top 5 by fit
 - Batch processing from a job URL list file
@@ -69,9 +73,7 @@ artifacts/                  Generated per-job outputs (ignored by git)
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install browser-use python-dotenv requests pypdf langchain-google-genai
-pip install streamlit
-pip install fastapi uvicorn
+pip install -r requirements.txt
 ```
 
 Optional if you want tailored resume PDF rendering instead of HTML-only output:
@@ -85,7 +87,7 @@ pip install weasyprint
 1. Copy `.env.example` to `.env`.
 2. Replace every `<...>` candidate profile placeholder with your own values: `CANDIDATE_FIRST_NAME`, `CANDIDATE_LAST_NAME`, `CANDIDATE_EMAIL`, `CANDIDATE_PHONE`, `CANDIDATE_LINKEDIN_URL`, `CANDIDATE_GITHUB_URL`, `CANDIDATE_LOCATION`, and `CANDIDATE_SPONSORSHIP_NEEDED` (`Yes` or `No`).
 3. Set your real API keys and local paths.
-4. Add trusted employers to `VERIFIED_COMPANY_ALLOWLIST` when guest pages do not expose a verification marker.
+4. Add employer names you have independently checked to `VERIFIED_COMPANY_ALLOWLIST`.
 5. Put your real resume PDF in the working directory or point `RESUME_PATH` to it.
 
 The candidate profile is loaded from these environment variables (or the local `.env` file) and is shown in the Streamlit **Candidate Profile Snapshot**. All eight fields must be configured before running preflight, generating documents, or applying. Missing fields are reported by variable name; values are not included in configuration errors. Do not commit `.env` or share it, since it contains personal information.
@@ -131,10 +133,15 @@ python .\apply_agent.py --job-search-query "data engineer" --job-search-location
 Launch the lightweight app dashboard:
 
 ```powershell
+cd <repository-directory>
 streamlit run .\streamlit_app.py
 ```
 
-Start the backend scaffold:
+The app binds to `127.0.0.1` using `.streamlit/config.toml` and refuses to run on other
+addresses. Loopback is not user authentication: other users or processes on the same
+machine may access it. Do not expose it through a proxy, remote desktop, or tunnel.
+
+Start the experimental backend scaffold (not required for the local app):
 
 ```powershell
 uvicorn app_backend.main:app --reload
@@ -154,19 +161,23 @@ In batch mode, the script now:
 
 The script defaults to `REQUIRE_VERIFIED_COMPANY=1`.
 
-Verification passes when either of these is true:
-
-- the page text exposes a verification marker such as `verified company`
-- the parsed employer name is listed in `VERIFIED_COMPANY_ALLOWLIST`
-
-This is intentionally conservative. On many LinkedIn guest pages, the allowlist is the reliable path.
+Only a parsed employer name in `VERIFIED_COMPANY_ALLOWLIST` is accepted. Text such as
+“verified company” on a page is not proof. An allowlist match is **not identity
+verification**: a fake posting can use a real name. Independently check the URL, employer
+and job before running the agent. Setting `REQUIRE_VERIFIED_COMPANY=0` disables this filter.
 
 ## Daily target behavior
 
 - `DAILY_APPLICATION_TARGET` defaults to `5`
-- successful applications are tracked in `.application_history.json`
-- batch mode stops once the daily target is met
-- batch mode ranks verified jobs first and applies only to the top-scoring set
+- Events are stored in `.application_data.sqlite3`; older SQLite success records retain their original status and may need manual review.
+- Before browser actions, an attempt is recorded as `pending_confirmation`. Agent success, errors,
+  interruptions and quota failures do not prove whether a submission happened and are never automatically retried.
+- Check the employer's site or confirmation email, then resolve the attempt in **Recent Applications**.
+  Alternatively use `python .\apply_agent.py --resolve-attempt <ID> --outcome submitted` or
+  `--outcome not-submitted`. Only mark it not submitted when you have verified that fact.
+- Pending attempts reserve a daily slot, and pending or confirmed jobs block another attempt.
+  LinkedIn job IDs are normalized to catch common URL variants; other sites require checking for duplicates manually.
+- Live runs exit nonzero while awaiting confirmation. A batch stops at the daily target, including pending attempts.
 
 ## Ranking behavior
 
@@ -211,10 +222,12 @@ Troubleshooting: re-run with `LOG_LEVEL=DEBUG` and look for `level=ERROR`/`level
 
 ## Running tests
 
-The test suite covers `core/config.py`, `core/profile.py`, `core/discovery.py`, and `core/ranking.py`. It makes no network, browser, or LLM calls.
+The test suite covers core helpers, backend auth, and mocked application confirmation.
+It makes no live browser, employer-site, or LLM calls. CI includes Windows/Python 3.13;
+passing unit tests does not establish that a live submission works.
 
 ```bash
-pip install -r requirements-dev.txt
+pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest
 ```
 
@@ -253,7 +266,9 @@ streamlit run .\streamlit_app.py
 
 ## Backend scaffold
 
-For a more serious app version, a FastAPI backend scaffold is included under `app_backend/`.
+The FastAPI backend under `app_backend/` is experimental and separate from the local CLI
+and dashboard. Its profile is not used by the CLI, and `/jobs/apply` returns HTTP 501.
+It is not a production or multi-user deployment.
 
 Start it with:
 
@@ -266,9 +281,9 @@ Architecture notes are in [docs/APP_ARCHITECTURE.md](docs/APP_ARCHITECTURE.md).
 ## Notes
 
 - `.env`, local resumes, artifacts, and runtime state are ignored by git.
-- If `weasyprint` is not importable in the active Python environment, the script falls back to the original PDF for upload and still writes tailored HTML.
+- The browser uploads the supplied resume, not the generated PDF. Review generated content for accuracy before using it.
 - Small local Ollama models can be slow; `DOCUMENT_RESUME_CHAR_LIMIT`, `DOCUMENT_JOB_CHAR_LIMIT`, and `DOCUMENT_MAX_TOKENS` exist to keep local generation bounded.
-- LinkedIn guest pages often do not expose a strong verification badge in HTML, so `VERIFIED_COMPANY_ALLOWLIST` is still the most reliable way to approve trusted employers.
+- Candidate data may be sent to configured model providers and stored locally in artifacts and browser state. Protect and delete these files when no longer needed.
 
 ## Next operational file
 

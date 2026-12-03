@@ -3,11 +3,10 @@
 ## 1. Create the local environment
 
 ```powershell
-Set-Location D:\Downloads\resume_control
+Set-Location <repository-directory>
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install browser-use python-dotenv requests pypdf langchain-google-genai
-pip install streamlit fastapi uvicorn
+pip install -r requirements.txt
 ```
 
 Optional PDF generation support:
@@ -50,7 +49,8 @@ Automatic discovery from LinkedIn:
 python .\apply_agent.py --discover-only --job-search-query "data engineer" --job-search-location "Texas" --resume "wondi.pdf"
 ```
 
-This previews the highest-fit verified jobs without applying.
+This previews the highest-fit jobs with approved employer names without applying. Independently
+check each URL and employer; a matching name does not prove a posting is legitimate.
 
 If the preview looks good, run the same search without `--discover-only`:
 
@@ -64,7 +64,9 @@ Optional app mode:
 streamlit run .\streamlit_app.py
 ```
 
-The app shows recent applications, discovery preview, prep-pack generation, and reusable screening answers.
+The app is unauthenticated and for a private single-user machine only. It binds to loopback;
+do not expose it through a proxy or tunnel. It shows recent applications, discovery preview,
+prep-pack generation, and reusable screening answers.
 
 Optional backend scaffold:
 
@@ -72,7 +74,7 @@ Optional backend scaffold:
 uvicorn app_backend.main:app --reload
 ```
 
-This starts the API scaffold for a fuller app architecture.
+This starts an experimental API scaffold, not needed by the local app. Its apply endpoint is not implemented.
 
 Manual list mode:
 
@@ -116,14 +118,19 @@ python .\apply_agent.py --job-urls-file ".\jobs.txt" --resume "wondi.pdf"
 Behavior:
 
 - can discover LinkedIn jobs from a search query before ranking
-- skips companies that fail verification
-- ranks verified jobs before applying
+- skips employer names not on the allowlist when the filter is enabled
+- ranks approved jobs before applying
 - selects only the top jobs up to the daily target
 - prepares per-job docs before applying
 - records structured events to a local SQLite store
 - saves reusable screening answers for future applications
-- uploads tailored PDF when available, otherwise the original PDF
-- stops once `DAILY_APPLICATION_TARGET` is reached
+- uploads the supplied resume; generated documents require review
+- reserves a daily slot for each pending or confirmed attempt
+
+After each run, check the employer's site or confirmation email and resolve the pending
+attempt in the dashboard. The CLI logs its ID; resolve it with
+`python .\apply_agent.py --resolve-attempt <ID> --outcome submitted` or `--outcome not-submitted`.
+Do not mark an uncertain attempt as not submitted. Unresolved attempts block duplicate runs.
 
 ## 8. Review outputs
 
@@ -135,7 +142,6 @@ artifacts/YYYY-MM-DD/company-role/
 
 Daily application state is stored in:
 
-- `.application_history.json`
 - `.application_data.sqlite3`
 - `.question_memory.json`
 - `.agent_status.json`

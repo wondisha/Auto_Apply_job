@@ -43,7 +43,7 @@ def preview_jobs(payload: JobDiscoveryRequest, user: UserContext = Depends(requi
 
 @router.post("/apply")
 def apply_job(payload: ApplyRequest, user: UserContext = Depends(require_permission("jobs:discover"))):
-    return {
-        "message": "Use the CLI or Streamlit run controls for live application runs. This endpoint is a future handoff point for background jobs.",
-        "job_url": payload.job_url,
-    }
+    raise HTTPException(
+        status_code=501,
+        detail="Live applications are not supported by this experimental API. Use the local CLI or Streamlit app.",
+    )
