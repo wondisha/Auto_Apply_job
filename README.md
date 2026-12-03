@@ -86,43 +86,45 @@ pip install weasyprint
 ## Configure
 
 1. Copy `.env.example` to `.env`.
-2. Replace every `<...>` candidate profile placeholder with your own values: `CANDIDATE_FIRST_NAME`, `CANDIDATE_LAST_NAME`, `CANDIDATE_EMAIL`, `CANDIDATE_PHONE`, `CANDIDATE_LINKEDIN_URL`, `CANDIDATE_GITHUB_URL`, `CANDIDATE_LOCATION`, and `CANDIDATE_SPONSORSHIP_NEEDED` (`Yes` or `No`).
+2. Set `CANDIDATE_FIRST_NAME`, `CANDIDATE_LAST_NAME`, `CANDIDATE_EMAIL`, `CANDIDATE_PHONE`, `CANDIDATE_LOCATION`, and `CANDIDATE_SPONSORSHIP_NEEDED` (`Yes` or `No`). LinkedIn and GitHub URLs are optional; leave them blank if not applicable.
 3. Set your real API keys and local paths.
 4. Add employer names you have independently checked to `VERIFIED_COMPANY_ALLOWLIST`.
-5. Put your real resume PDF in the working directory or point `RESUME_PATH` to it.
+5. Upload a text-based PDF resume in Streamlit. For the CLI, set `RESUME_PATH` or pass `--resume`.
 
-The candidate profile is loaded from these environment variables (or the local `.env` file) and is shown in the Streamlit **Candidate Profile Snapshot**. All eight fields must be configured before running preflight, generating documents, or applying. Missing fields are reported by variable name; values are not included in configuration errors. Do not commit `.env` or share it, since it contains personal information.
+The profile is loaded from `.env` and shown in the Streamlit **Candidate Profile Snapshot**. Uploading a resume does not change it or the shared screening answers. Before generating or applying, confirm both belong to the person whose resume is uploaded. This remains a local, single-candidate app, not a multi-user service. Do not commit `.env` or share it.
+
+The uploaded PDF stays in the Streamlit session; each action writes a temporary local copy for the duration of that action and normally removes it afterward. A crash may leave temporary files behind. Generated artifacts, screening answers, browser state and application history can persist separately; protect and remove them when appropriate.
 
 ## Typical commands
 
 Preflight one posting:
 
 ```powershell
-python .\apply_agent.py --preflight --job-url "https://www.linkedin.com/jobs/view/4428723824/" --resume "wondi.pdf"
+python .\apply_agent.py --preflight --job-url "https://www.linkedin.com/jobs/view/4428723824/" --resume "resume.pdf"
 ```
 
 Generate tailored resume and interview-prep documents only:
 
 ```powershell
-python .\apply_agent.py --generate-docs-only --job-url "https://www.linkedin.com/jobs/view/4428723824/" --resume "wondi.pdf"
+python .\apply_agent.py --generate-docs-only --job-url "https://www.linkedin.com/jobs/view/4428723824/" --resume "resume.pdf"
 ```
 
 Apply to one posting:
 
 ```powershell
-python .\apply_agent.py --job-url "https://www.linkedin.com/jobs/view/4428723824/" --resume "wondi.pdf"
+python .\apply_agent.py --job-url "https://www.linkedin.com/jobs/view/4428723824/" --resume "resume.pdf"
 ```
 
 Apply in batch from a file:
 
 ```powershell
-python .\apply_agent.py --job-urls-file ".\jobs.txt" --resume "wondi.pdf"
+python .\apply_agent.py --job-urls-file ".\jobs.txt" --resume "resume.pdf"
 ```
 
 Discover matching jobs from LinkedIn and preview the best fits without applying:
 
 ```powershell
-python .\apply_agent.py --discover-only --job-search-query "data engineer" --job-search-location "Texas" --resume "wondi.pdf"
+python .\apply_agent.py --discover-only --job-search-query "registered nurse" --job-search-location "Boston" --resume "resume.pdf"
 ```
 
 For other job boards, paste public posting URLs into the Streamlit **Discover** tab or put
@@ -137,7 +139,7 @@ the employer's own careers page if the portal blocks the preview request.
 Discover matching jobs from LinkedIn and feed them directly into the verified top-5 apply flow:
 
 ```powershell
-python .\apply_agent.py --job-search-query "data engineer" --job-search-location "Texas" --resume "wondi.pdf"
+python .\apply_agent.py --job-search-query "registered nurse" --job-search-location "Boston" --resume "resume.pdf"
 ```
 
 Launch the lightweight app dashboard:
@@ -194,7 +196,7 @@ and job before running the agent. Setting `REQUIRE_VERIFIED_COMPANY=0` disables 
 
 The ranking step is deterministic and currently uses:
 
-- preferred role keywords from `PREFERRED_ROLE_KEYWORDS`
+- the search query when entered, otherwise preferred role keywords from `PREFERRED_ROLE_KEYWORDS`
 - preferred location keywords from `PREFERRED_LOCATION_KEYWORDS`
 - overlap between the posting text and extracted resume keywords
 - eligibility wording such as `green card` or `no sponsorship`
