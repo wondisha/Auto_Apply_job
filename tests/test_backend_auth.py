@@ -78,6 +78,14 @@ def test_protected_routes_require_token(client):
     assert client.get("/health").status_code == 200
 
 
+def test_unimplemented_apply_endpoint_does_not_report_success(client):
+    response = client.post(
+        "/jobs/apply", json={"job_url": "https://example.com/job", "resume_path": "resume.pdf"},
+        headers=auth(token_for("alice")),
+    )
+    assert response.status_code == 501
+
+
 def test_invalid_tokens_rejected(client, env):
     settings = load_auth_settings()
     assert client.get("/auth/me", headers=auth("garbage")).status_code == 401

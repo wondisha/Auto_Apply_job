@@ -11,11 +11,16 @@ from apply_agent import (
     load_question_memory,
     load_job_urls,
     preview_ranked_jobs,
+    resolve_application_attempt,
     save_question_memory,
 )
 
 
 st.set_page_config(page_title="Auto Apply Job", layout="wide")
+
+if st.get_option("server.address") not in {"127.0.0.1", "::1"}:
+    st.error("This single-user app must bind to a loopback address. Run it from the repository directory.")
+    st.stop()
 
 
 APP_ROOT = Path(__file__).resolve().parent
@@ -37,7 +42,10 @@ def render_command_result(result, command):
     if result.returncode == 0:
         st.success("Command completed successfully.")
     else:
-        st.error(f"Command failed with exit code {result.returncode}.")
+        st.warning(
+            f"Command exited with code {result.returncode}. Application runs remain unconfirmed until "
+            "you review the outcome in Recent Applications."
+        )
 
     if result.stdout.strip():
         st.text_area("Standard output", result.stdout, height=240)
@@ -56,15 +64,39 @@ def render_dashboard():
     for event in events:
         table_rows.append(
             {
+                "ID": event["id"],
                 "Timestamp": event["timestamp"],
                 "Status": event["status"],
                 "Company": event["company_name"],
                 "Role": event["job_title"],
-                "Verified": "Yes" if event["verified"] else "No",
+                "URL": event["url"],
+                "Name approved": "Yes" if event["verified"] else "No",
                 "Reason": event["reason"] or "",
             }
         )
     st.dataframe(table_rows, use_container_width=True)
+    pending = list_recent_application_events(limit=1000, user_id="local", status="pending_confirmation")
+    if pending:
+        st.subheader("Resolve pending applications")
+        st.warning("Check the employer's site or confirmation email first. Do not retry an uncertain submission.")
+        choices = {item["id"]: item for item in pending}
+        with st.form("resolve_application"):
+            attempt_id = st.selectbox(
+                "Application attempt",
+                choices,
+                format_func=lambda value: (
+                    f"{value}: {choices[value]['company_name']} / {choices[value]['job_title']} "
+                    f"({choices[value]['url']})"
+                ),
+            )
+            outcome = st.radio("Verified outcome", ["Submitted", "Not submitted"])
+            checked = st.checkbox("I checked the employer's application status or confirmation.")
+            if st.form_submit_button("Save verified outcome"):
+                if not checked:
+                    st.error("Check the employer's status before resolving this attempt.")
+                else:
+                    resolve_application_attempt(attempt_id, outcome == "Submitted")
+                    st.rerun()
 
 
 def render_discovery():
