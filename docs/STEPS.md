@@ -26,7 +26,7 @@ ollama pull qwen2.5:3b
 If `ollama` is not on PATH yet, use:
 
 ```powershell
-C:\Users\techp\AppData\Local\Programs\Ollama\ollama.exe --version
+"$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" --version
 ```
 
 ## 3. Prepare configuration
