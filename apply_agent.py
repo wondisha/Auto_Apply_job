@@ -352,13 +352,16 @@ def clear_status_record():
         pass
 
 
-def rank_job_urls(job_urls, resume_path, candidate_profile, search_query=None):
+def rank_job_contexts(job_contexts, resume_path, candidate_profile, search_query=None):
     resume_text = extract_resume_text(Path(resume_path).expanduser())
-    ranked_jobs = []
+    return _rank_job_contexts(job_contexts, resume_text, candidate_profile, search_query)
 
-    for job_url in job_urls:
+
+def _rank_job_contexts(job_contexts, resume_text, candidate_profile, search_query=None):
+    ranked_jobs = []
+    for job_context in job_contexts:
+        job_url = job_context["url"]
         try:
-            job_context = fetch_job_posting_context(job_url)
             verified, verification_source = classify_company_verification(job_context)
             job_context["verified"] = verified
             job_context["verification_source"] = verification_source
@@ -398,6 +401,24 @@ def rank_job_urls(job_urls, resume_path, candidate_profile, search_query=None):
 
     ranked_jobs.sort(key=lambda item: (item["eligible"], item["score"]), reverse=True)
     return ranked_jobs
+
+
+def rank_job_urls(job_urls, resume_path, candidate_profile, search_query=None):
+    resume_text = extract_resume_text(Path(resume_path).expanduser())
+    ranked = []
+    for job_url in job_urls:
+        try:
+            context = fetch_job_posting_context(job_url)
+        except Exception as exc:
+            ranked.append({
+                "url": job_url,
+                "job_context": {"url": job_url, "company_name": "Unknown Company", "job_title": job_url},
+                "eligible": False, "score": -1, "reasons": [f"screening error: {exc}"],
+            })
+        else:
+            ranked.extend(_rank_job_contexts([context], resume_text, candidate_profile, search_query))
+    ranked.sort(key=lambda item: (item["eligible"], item["score"]), reverse=True)
+    return ranked
 
 
 def validate_ollama_runtime(model):

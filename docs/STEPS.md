@@ -54,9 +54,17 @@ python .\apply_agent.py --discover-only --job-search-query "data engineer" --job
 This previews the highest-fit jobs with approved employer names without applying. Independently
 check each URL and employer; a matching name does not prove a posting is legitimate.
 
+For recent cross-source search in Streamlit, select **Recent search across sources** and
+enter a profession and optional location. Leave LinkedIn selected, and optionally enter
+employer boards as `ashby | Employer Name | board-slug`, `greenhouse | Employer Name | board-slug`,
+or `lever | Employer Name | board-slug`, one per line. Obtain each slug from the employer's
+official careers page. Only the listed boards are searched. Results require a posting date
+in the last seven days; missing dates are excluded, failed sources are shown, and LinkedIn
+uses only its first page. Board labels are user-supplied, not proof of employer identity.
+
 For Indeed, Glassdoor, Mercor, and other job sites, paste public posting URLs in the
-Streamlit **Discover** tab or put them in `jobs.txt` for `--job-urls-file`. Discovery
-searches only LinkedIn; official APIs/feeds for the other boards are not integrated. When a
+Streamlit **Discover** tab or put them in `jobs.txt` for `--job-urls-file`. Automatic
+search does not support Indeed, Glassdoor or Mercor. When a
 posting page exposes Schema.org `JobPosting` data, its employer and role are extracted for
 review and allowlist matching.
 

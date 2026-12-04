@@ -113,3 +113,36 @@ def test_run_uses_uploaded_resume_and_requires_matching_profile(monkeypatch):
     result, command = streamlit_app.run_with_resume(["--job-url", "https://example.org/job"])
     assert result == "result" and command[-2] == "--resume"
     assert not seen[0].exists()
+
+
+def test_recent_search_shows_source_and_posting_date(monkeypatch):
+    from datetime import datetime, timezone
+    from core import recent_discovery
+
+    monkeypatch.setattr(st, "file_uploader", lambda label, type, key, on_change: st.session_state.setdefault(key, BytesIO(b"%PDF-1.4 test")))
+    monkeypatch.setattr(apply_agent, "extract_resume_text", lambda path: "resume")
+    monkeypatch.setattr(apply_agent, "get_candidate_profile", lambda: {})
+    job = {
+        "url": "https://jobs.ashbyhq.com/acme/1", "source": "Ashby",
+        "posted_at": datetime(2026, 12, 3, tzinfo=timezone.utc),
+        "company_name": "Acme", "job_title": "Nurse",
+    }
+    monkeypatch.setattr(recent_discovery, "discover_recent", lambda *args: ([job], ["LinkedIn unavailable"], 1))
+    monkeypatch.setattr(apply_agent, "rank_job_contexts", lambda contexts, resume, profile, search_query=None: [{
+        "url": contexts[0]["url"], "eligible": False, "score": -1,
+        "job_context": contexts[0], "reasons": ["employer not approved"],
+    }])
+    old_address = config.get_option("server.address")
+    try:
+        config.set_option("server.address", "127.0.0.1")
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "streamlit_app.py")).run()
+        next(field for field in app.text_input if field.label == "Job search query / profession").input("nurse").run()
+        next(button for button in app.button if button.label == "Preview ranked jobs").click().run()
+        assert not app.exception
+        assert any("LinkedIn unavailable" in item.value for item in app.warning)
+        assert any("without a usable posting date" in item.value for item in app.info)
+        frame = app.dataframe[-1].value
+        assert frame.iloc[0]["Source"] == "Ashby"
+        assert frame.iloc[0]["Posted (UTC)"].startswith("2026-12-03")
+    finally:
+        config.set_option("server.address", old_address)

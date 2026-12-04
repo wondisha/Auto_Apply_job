@@ -139,3 +139,32 @@ def test_job_posting_json_ld_extracts_company_title_and_description(monkeypatch)
     assert context["job_title"] == "Senior Data Engineer"
     assert context["company_name"] == "Acme Data"
     assert context["description"] == "Build reliable Snowflake pipelines."
+
+
+def test_board_contexts_use_the_same_employer_allowlist(monkeypatch):
+    monkeypatch.setenv("VERIFIED_COMPANY_ALLOWLIST", "Acme")
+    monkeypatch.setenv("REQUIRE_VERIFIED_COMPANY", "1")
+    monkeypatch.setattr(apply_agent, "extract_resume_text", lambda path: "nurse")
+    profile = {"location": "Texas", "sponsorship_needed": "Yes"}
+    contexts = [
+        {"url": "https://jobs.ashbyhq.com/acme/1", "company_name": "Acme",
+         "page_title": "Nurse", "job_title": "Nurse", "description": "Nurse", "page_text": "Texas"},
+        {"url": "https://jobs.ashbyhq.com/other/1", "company_name": "Other",
+         "page_title": "Nurse", "job_title": "Nurse", "description": "Nurse", "page_text": "Texas"},
+    ]
+    results = apply_agent.rank_job_contexts(contexts, "resume.pdf", profile, search_query="nurse")
+    assert results[0]["eligible"] is True
+    assert results[1]["eligible"] is False
+
+
+def test_rank_job_urls_rejects_bad_resume_before_fetching(monkeypatch):
+    def reject_resume(path):
+        raise ValueError("invalid resume")
+
+    def unexpected_fetch(url):
+        pytest.fail("Should not fetch jobs before validating the resume")
+
+    monkeypatch.setattr(apply_agent, "extract_resume_text", reject_resume)
+    monkeypatch.setattr(apply_agent, "fetch_job_posting_context", unexpected_fetch)
+    with pytest.raises(ValueError, match="invalid resume"):
+        apply_agent.rank_job_urls(["https://example.com/job"], "bad.pdf", {})

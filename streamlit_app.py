@@ -14,11 +14,14 @@ from apply_agent import (
     load_job_urls,
     extract_resume_text,
     resolve_application_attempt,
+    rank_job_contexts,
     rank_job_urls,
     save_question_memory,
 )
 from core.discovery import parse_job_urls
+from core.config import get_search_result_limit
 from core.errors import ConfigurationError
+from core.recent_discovery import discover_recent, parse_boards
 
 
 st.set_page_config(page_title="Auto Apply Job", layout="wide")
@@ -133,11 +136,21 @@ def render_dashboard():
 
 def render_discovery():
     st.subheader("Discover and Rank Jobs")
-    source = st.radio("Job source", ["LinkedIn search", "Paste links from any job portal"], horizontal=True)
+    source = st.radio(
+        "Job source", ["Recent search across sources", "LinkedIn search", "Paste links from any job portal"],
+        horizontal=True,
+    )
     query = st.text_input("Job search query / profession", placeholder="For example: nurse, accountant, data engineer")
-    if source == "LinkedIn search":
+    if source != "Paste links from any job portal":
         location = st.text_input("Location", placeholder="City, region, or Remote")
         raw_urls = None
+        if source == "Recent search across sources":
+            include_linkedin = st.checkbox("Include LinkedIn", value=True)
+            st.caption(
+                "Optional: add employer boards, one per line as provider | employer name | board slug. "
+                "Providers: ashby, greenhouse, lever. Use the slug from the employer's careers URL."
+            )
+            board_text = st.text_area("Employer boards", placeholder="ashby | Example Company | example")
     else:
         st.caption(
             "Paste public job-posting URLs from Indeed, Glassdoor, Mercor, company career sites, "
@@ -146,18 +159,48 @@ def render_discovery():
         raw_urls = st.text_area("Job posting URLs", placeholder="https://example.com/jobs/123\nhttps://example.org/careers/456")
     if st.button("Preview ranked jobs", key="preview_jobs"):
         try:
-            if raw_urls is None:
+            recent = source == "Recent search across sources"
+            if recent:
+                boards = parse_boards(board_text)
+                with temporary_resume(st.session_state.get("candidate_resume")) as resume_path:
+                    jobs, warnings, undated = discover_recent(query, location, boards, include_linkedin)
+                    for warning in warnings:
+                        st.warning(warning)
+                    if undated:
+                        st.info(f"Excluded {undated} matching postings without a usable posting date.")
+                    limit = get_search_result_limit()
+                    if len(jobs) > limit:
+                        st.info(f"Showing the {limit} newest matches; increase JOB_SEARCH_RESULT_LIMIT to see more.")
+                    jobs = jobs[:limit]
+                    if not jobs:
+                        st.warning("No dated matches found in the last seven days. Check sources and search terms.")
+                        return
+                    metadata = {job["url"]: job for job in jobs}
+                    linkedin_urls = [job["url"] for job in jobs if job["source"] == "LinkedIn"]
+                    board_contexts = [job for job in jobs if job["source"] != "LinkedIn"]
+                    profile = get_candidate_profile()
+                    ranked_jobs = rank_job_contexts(board_contexts, resume_path, profile, search_query=query)
+                    if linkedin_urls:
+                        ranked_jobs.extend(rank_job_urls(linkedin_urls, resume_path, profile, search_query=query))
+                ranked_jobs.sort(key=lambda item: (item["eligible"], item["score"], metadata[item["url"]]["posted_at"]), reverse=True)
+                st.caption(
+                    "Read-only preview. Employer names for boards are user-supplied; an allowlist match "
+                    "does not verify a job. LinkedIn scans its first result page and date-only values are treated as midnight UTC."
+                )
+            elif raw_urls is None:
                 job_urls = load_job_urls(
                     None, None, job_search_query=query, job_search_location=location,
                     job_search_portal="linkedin",
                 )
             else:
                 job_urls = parse_job_urls(raw_urls)
-            with temporary_resume(st.session_state.get("candidate_resume")) as resume_path:
-                ranked_jobs = rank_job_urls(job_urls, resume_path, get_candidate_profile(), search_query=query)
+            if not recent:
+                with temporary_resume(st.session_state.get("candidate_resume")) as resume_path:
+                    ranked_jobs = rank_job_urls(job_urls, resume_path, get_candidate_profile(), search_query=query)
             st.dataframe(
                 [
                     {
+                        **({"Posted (UTC)": metadata[item["url"]]["posted_at"].isoformat(), "Source": metadata[item["url"]]["source"]} if recent else {}),
                         "Eligible": "Yes" if item["eligible"] else "No",
                         "Score": item["score"],
                         "Company": item["job_context"].get("company_name", "Unknown Company"),

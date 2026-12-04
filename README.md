@@ -127,6 +127,35 @@ Discover matching jobs from LinkedIn and preview the best fits without applying:
 python .\apply_agent.py --discover-only --job-search-query "registered nurse" --job-search-location "Boston" --resume "resume.pdf"
 ```
 
+For a cross-source **last seven days** preview in Streamlit, select **Recent search across
+sources**, enter your profession and optional location, and select LinkedIn. To include
+public employer boards, add one board per line:
+
+```text
+ashby | Employer Name | board-slug
+greenhouse | Another Employer | board-slug
+lever | Third Employer | board-slug
+```
+
+Find each slug on the employer's actual careers page, for example the `example` part of
+`jobs.ashbyhq.com/example`. Search covers only the boards entered, not every employer.
+The employer label is supplied by you, not independently verified. Query and location
+are case-insensitive substring matches against board job titles and locations.
+Results include source and posting time in UTC, and require a date in the preceding
+168 hours. Missing or invalid dates are excluded and counted; Greenhouse's update time
+is not treated as a posting date. LinkedIn date-only values are conservatively treated
+as midnight UTC, and only its first search page is scanned. `JOB_SEARCH_RESULT_LIMIT`
+caps the combined newest matches before ranking. Failed sources are displayed separately;
+an empty result does not mean every source was successfully searched.
+Greenhouse and Lever responses may omit posting dates; in that case their matching jobs
+cannot appear in this seven-day preview. Lever's documented public fields do not guarantee
+a posting date. Date availability and live source behavior may vary by board.
+
+The preview is read-only and does not apply. Check each listing on the employer's
+official site, including the board URL and posting date. An employer-name allowlist match
+is not proof of authenticity. This feature does not search Indeed, Glassdoor, or Mercor
+automatically.
+
 For other job boards, paste public posting URLs into the Streamlit **Discover** tab or put
 them one per line in `jobs.txt` and pass `--job-urls-file`. The dashboard extracts employer,
 role, and description from Schema.org `JobPosting` data when a posting page provides it.
@@ -209,7 +238,7 @@ If you want better ranking for your search, tune these two settings in `.env`:
 
 For automatic discovery, you can also tune:
 
-- `JOB_SEARCH_PORTAL` which currently supports `linkedin`
+- `JOB_SEARCH_PORTAL` for CLI discovery, which currently supports `linkedin`
 - `JOB_SEARCH_RESULT_LIMIT` to cap how many public search results are screened before ranking
 
 ## Logging and troubleshooting

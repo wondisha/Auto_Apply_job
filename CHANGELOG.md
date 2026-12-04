@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a read-only seven-day preview combining LinkedIn and user-configured public Ashby,
+  Greenhouse and Lever employer boards, with posting dates and per-source errors.
 - Accept a PDF upload across the dashboard and allow arbitrary professions; confirm the local
   profile and saved answers match before generating or applying.
 - Require manual resolution of browser runs; reserve pending attempts against the daily
