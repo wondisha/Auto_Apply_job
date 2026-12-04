@@ -25,3 +25,19 @@ jobs:
         run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Run tests
         run: python -m pytest
+
+  browser-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt uv
+      - name: Install Chromium
+        run: uvx playwright install chromium --with-deps
+      - name: Run local browser integration test
+        env:
+          RUN_BROWSER_E2E: "1"
+        run: python -m pytest -q -m browser_e2e
