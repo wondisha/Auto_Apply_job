@@ -1,5 +1,9 @@
+import math
 import os
 import re
+import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import quote_plus, urlparse
 
 import requests
@@ -11,6 +15,8 @@ from core.logging_config import get_logger
 logger = get_logger(__name__)
 
 SUPPORTED_SEARCH_PORTALS = {"linkedin"}
+LINKEDIN_MAX_RATE_LIMIT_RETRIES = 2
+LINKEDIN_MAX_RETRY_DELAY = 30
 
 
 def parse_job_urls(raw_urls):
@@ -71,6 +77,43 @@ def extract_job_urls_from_search_html(html_text):
     return discovered
 
 
+def _linkedin_retry_delay(response, attempt):
+    delay = 2 ** (attempt + 1)
+    retry_after = response.headers.get("Retry-After", "").strip()
+    if retry_after.isascii() and retry_after.isdigit():
+        return max(delay, int(retry_after))
+    if retry_after:
+        try:
+            retry_at = parsedate_to_datetime(retry_after)
+            if retry_at.tzinfo is not None:
+                delay = max(delay, (retry_at - datetime.now(timezone.utc)).total_seconds())
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return delay
+
+
+def _fetch_linkedin_search_page(search_url, headers):
+    for attempt in range(LINKEDIN_MAX_RATE_LIMIT_RETRIES + 1):
+        try:
+            response = requests.get(search_url, headers=headers, timeout=30)
+            response.raise_for_status()
+            return response.text
+        except requests.RequestException as exc:
+            response = exc.response
+            if response is None or response.status_code != 429:
+                raise DiscoveryError(f"LinkedIn job search request failed: {exc}") from exc
+
+            delay = _linkedin_retry_delay(response, attempt)
+            if attempt == LINKEDIN_MAX_RATE_LIMIT_RETRIES or delay > LINKEDIN_MAX_RETRY_DELAY:
+                raise DiscoveryError(
+                    "LinkedIn rate-limited the job search (HTTP 429). "
+                    f"Wait at least {math.ceil(delay)} seconds before trying again, "
+                    "or use manually collected job URLs instead."
+                ) from exc
+            logger.warning("LinkedIn rate-limited job search; retrying in %.1f seconds", delay)
+            time.sleep(delay)
+
+
 def discover_linkedin_job_urls(search_query, search_location, max_results):
     discovered = []
     seen = set()
@@ -80,13 +123,8 @@ def discover_linkedin_job_urls(search_query, search_location, max_results):
     for start in range(0, max_results, page_size):
         search_url = build_linkedin_guest_search_url(search_query, search_location, start=start)
         logger.debug("Fetching LinkedIn search page start=%s", start)
-        try:
-            response = requests.get(search_url, headers=headers, timeout=30)
-            response.raise_for_status()
-        except requests.RequestException as exc:
-            raise DiscoveryError(f"LinkedIn job search request failed: {exc}") from exc
-
-        page_urls = extract_job_urls_from_search_html(response.text)
+        html = _fetch_linkedin_search_page(search_url, headers)
+        page_urls = extract_job_urls_from_search_html(html)
         if not page_urls:
             break
 

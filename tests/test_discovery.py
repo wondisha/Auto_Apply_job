@@ -1,6 +1,11 @@
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
+
 import pytest
+import requests
 
 from core import discovery
+from core.errors import DiscoveryError
 
 
 def test_build_linkedin_search_url():
@@ -81,6 +86,72 @@ def test_discover_linkedin_job_urls_respects_max_results(monkeypatch):
         lambda *a, **k: FakeResponse('<a href="/jobs/view/a-1"></a><a href="/jobs/view/b-2"></a>'),
     )
     assert discovery.discover_linkedin_job_urls("sql", "", 1) == ["https://www.linkedin.com/jobs/view/a-1"]
+
+
+def rate_limited_response(retry_after=None):
+    response = requests.Response()
+    response.status_code = 429
+    response.url = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
+    if retry_after is not None:
+        response.headers["Retry-After"] = retry_after
+    return response
+
+
+@pytest.mark.parametrize("retry_after,expected_delay", [(None, 2), ("7", 7), ("bad", 2)])
+def test_linkedin_rate_limit_retries_then_succeeds(monkeypatch, retry_after, expected_delay):
+    responses = iter([rate_limited_response(retry_after), FakeResponse('<a href="/jobs/view/a-1"></a>')])
+    sleeps = []
+    monkeypatch.setattr(discovery.requests, "get", lambda *a, **k: next(responses))
+    monkeypatch.setattr(discovery.time, "sleep", sleeps.append)
+
+    assert discovery.discover_linkedin_job_urls("sql", "", 1) == ["https://www.linkedin.com/jobs/view/a-1"]
+    assert sleeps == [expected_delay]
+
+
+def test_linkedin_rate_limit_date_and_long_delay(monkeypatch):
+    retry_at = datetime.now(timezone.utc) + timedelta(minutes=5)
+    response = rate_limited_response(format_datetime(retry_at, usegmt=True))
+    calls = []
+    monkeypatch.setattr(discovery.requests, "get", lambda *a, **k: calls.append(1) or response)
+    monkeypatch.setattr(discovery.time, "sleep", lambda delay: pytest.fail("should not sleep"))
+
+    with pytest.raises(DiscoveryError, match=r"rate-limited.*Wait at least .*job URLs") as exc:
+        discovery.discover_linkedin_job_urls("sql", "", 1)
+    assert isinstance(exc.value.__cause__, requests.HTTPError)
+    assert len(calls) == 1
+
+
+def test_linkedin_rate_limit_long_seconds_does_not_retry(monkeypatch):
+    response = rate_limited_response("120")
+    monkeypatch.setattr(discovery.requests, "get", lambda *a, **k: response)
+    monkeypatch.setattr(discovery.time, "sleep", lambda delay: pytest.fail("should not sleep"))
+
+    with pytest.raises(DiscoveryError, match="Wait at least 120 seconds"):
+        discovery.discover_linkedin_job_urls("sql", "", 1)
+
+
+def test_linkedin_rate_limit_exhaustion_on_later_page(monkeypatch):
+    responses = iter([FakeResponse('<a href="/jobs/view/a-1"></a>')] + [rate_limited_response()] * 3)
+    sleeps = []
+    monkeypatch.setattr(discovery.requests, "get", lambda *a, **k: next(responses))
+    monkeypatch.setattr(discovery.time, "sleep", sleeps.append)
+
+    with pytest.raises(DiscoveryError, match="rate-limited"):
+        discovery.discover_linkedin_job_urls("sql", "", 50)
+    assert sleeps == [2, 4]
+
+
+def test_linkedin_other_http_error_is_not_retried(monkeypatch):
+    response = requests.Response()
+    response.status_code = 403
+    response.url = "https://www.linkedin.com/"
+    calls = []
+    monkeypatch.setattr(discovery.requests, "get", lambda *a, **k: calls.append(1) or response)
+    monkeypatch.setattr(discovery.time, "sleep", lambda delay: pytest.fail("should not sleep"))
+
+    with pytest.raises(DiscoveryError, match="403"):
+        discovery.discover_linkedin_job_urls("sql", "", 1)
+    assert len(calls) == 1
 
 
 def test_discover_job_urls_validation(monkeypatch):
