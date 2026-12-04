@@ -59,6 +59,7 @@ def local_workflow(monkeypatch, tmp_path):
         "VERIFIED_COMPANY_ALLOWLIST": "Acme",
         "DAILY_APPLICATION_TARGET": "5",
         "SKIP_DOCUMENT_GENERATION_ON_APPLY": "1",
+        "USE_FALLBACK_AS_PRIMARY": "1",
     }.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(apply_agent, "APPLICATION_DB_FILE", tmp_path / "applications.sqlite3")
@@ -66,9 +67,12 @@ def local_workflow(monkeypatch, tmp_path):
     monkeypatch.setattr(apply_agent, "QUESTION_MEMORY_FILE", tmp_path / "answers.json")
     monkeypatch.setattr(apply_agent, "resolve_browser_executable", lambda: "fake-browser")
     monkeypatch.setattr(apply_agent, "resolve_browser_profile_dir", lambda: (str(tmp_path), False))
-    monkeypatch.setattr(apply_agent, "validate_fallback_configuration", lambda: None)
+    monkeypatch.setattr(apply_agent, "validate_fallback_configuration", lambda: ("ollama", "test-model"))
     monkeypatch.setattr(apply_agent, "create_primary_llm", lambda: object())
-    monkeypatch.setattr(apply_agent, "create_fallback_llm", lambda: None)
+    def unexpected_fallback():
+        pytest.fail("The primary model must not also be configured as its own fallback")
+
+    monkeypatch.setattr(apply_agent, "create_fallback_llm", unexpected_fallback)
 
     class FakeBrowser:
         def __init__(self, **kwargs):
@@ -96,6 +100,7 @@ def test_local_posting_attempt_requires_confirmation_and_blocks_retry(
     class FakeAgent:
         def __init__(self, **kwargs):
             assert kwargs["available_file_paths"] == [str(local_workflow)]
+            assert kwargs["fallback_llm"] is None
 
         async def run(self):
             events = apply_agent.list_recent_application_events(user_id="local")

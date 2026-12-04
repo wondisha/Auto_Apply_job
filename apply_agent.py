@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 import requests
 from dotenv import load_dotenv
 from browser_use import Agent, Browser, ChatGoogle
+from google.auth.exceptions import GoogleAuthError
 
 from core.config import (
     get_agent_llm_timeout_seconds,
@@ -122,8 +123,12 @@ def resolve_browser_profile_dir():
     return str(profile_dir), True
 
 
+def use_fallback_as_primary():
+    return os.getenv("USE_FALLBACK_AS_PRIMARY", "0").strip().lower() in {"1", "true", "yes"}
+
+
 def create_primary_llm():
-    if os.getenv("USE_FALLBACK_AS_PRIMARY", "0").strip().lower() in {"1", "true", "yes"}:
+    if use_fallback_as_primary():
         fallback_llm = create_fallback_llm()
         if fallback_llm is None:
             raise ConfigurationError("USE_FALLBACK_AS_PRIMARY is enabled, but no fallback LLM is configured.")
@@ -462,6 +467,22 @@ def validate_fallback_configuration():
         validate_ollama_runtime(model)
 
     return provider, model
+
+
+def validate_primary_configuration(fallback_config):
+    if use_fallback_as_primary():
+        if fallback_config is None:
+            raise ConfigurationError("USE_FALLBACK_AS_PRIMARY is enabled, but no fallback LLM is configured.")
+        return fallback_config
+
+    try:
+        create_primary_llm().get_client().close()
+    except (ValueError, GoogleAuthError) as exc:
+        raise ConfigurationError(
+            "Could not initialize the Gemini client. Check the Gemini configuration and credentials, "
+            "or set USE_FALLBACK_AS_PRIMARY=1 to use the configured fallback model as primary."
+        ) from exc
+    return "google", os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
 
 
 def validate_target_job_url(job_url):
@@ -939,15 +960,15 @@ def run_startup_preflight(job_url, resume_path):
 
     browser_path = resolve_browser_executable()
     fallback_config = validate_fallback_configuration()
+    primary_provider, primary_model = validate_primary_configuration(fallback_config)
     status = load_status_record()
-    primary_model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
     job_context = fetch_job_posting_context(job_url)
     verified, verification_source = classify_company_verification(job_context)
 
     logger.info(f"Browser executable: {browser_path}")
     logger.info(f"Target job URL: {job_url}")
     logger.info(f"Parsed job: {job_context['company_name']} / {job_context['job_title']}")
-    logger.info(f"Primary LLM: google/{primary_model}")
+    logger.info(f"Primary LLM: {primary_provider}/{primary_model}")
     logger.info(f"Verified-only mode: {'on' if require_verified_company() else 'off'}")
 
     if fallback_config is None:
@@ -966,7 +987,7 @@ def run_startup_preflight(job_url, resume_path):
     else:
         logger.warning(f"Company verification not confirmed: {verification_source}")
 
-    if status.get("daily_quota_exhausted") and status.get("provider") == "google" and status.get("model") == primary_model:
+    if primary_provider == "google" and status.get("daily_quota_exhausted") and status.get("provider") == "google" and status.get("model") == primary_model:
         logger.warning(
             "Previous run recorded Gemini daily quota exhaustion for the current primary model. "
             "If quota has not reset yet, the primary model will fail immediately."
@@ -1102,7 +1123,7 @@ async def run_application_agent(job_url, resume_path):
 
     try:
         llm = create_primary_llm()
-        fallback_llm = create_fallback_llm()
+        fallback_llm = None if use_fallback_as_primary() else create_fallback_llm()
         if fallback_llm is not None:
             logger.info(f"Fallback LLM enabled: provider={fallback_llm.provider}, model={fallback_llm.model}")
 

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 import apply_agent
-from core.errors import ApplicationRunError
+from core.errors import ApplicationRunError, ConfigurationError
 
 
 @pytest.fixture
@@ -40,6 +40,66 @@ def test_pending_attempt_reserves_daily_target(store, monkeypatch):
         apply_agent.start_application_attempt(job("https://www.linkedin.com/jobs/view/999"), {})
     apply_agent.resolve_application_attempt(attempt, False)
     apply_agent.start_application_attempt(job("https://www.linkedin.com/jobs/view/999"), {})
+
+
+def test_missing_gemini_credentials_are_rejected_before_application(store, monkeypatch, tmp_path):
+    for name in ("GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
+    monkeypatch.setenv("USE_FALLBACK_AS_PRIMARY", "0")
+    monkeypatch.setattr(apply_agent, "validate_candidate_profile", lambda: None)
+    monkeypatch.setattr(apply_agent, "resolve_browser_executable", lambda: "browser")
+    monkeypatch.setattr(apply_agent, "validate_fallback_configuration", lambda: ("ollama", "test-model"))
+    resume = tmp_path / "resume.pdf"
+    resume.write_bytes(b"test")
+
+    with pytest.raises(ConfigurationError, match="USE_FALLBACK_AS_PRIMARY=1"):
+        apply_agent.run_startup_preflight("https://jobs.example.org/job", str(resume))
+    assert not apply_agent.APPLICATION_DB_FILE.exists()
+
+
+def test_local_primary_requires_a_configured_fallback(monkeypatch):
+    monkeypatch.setenv("USE_FALLBACK_AS_PRIMARY", "1")
+    with pytest.raises(ConfigurationError, match="no fallback LLM"):
+        apply_agent.validate_primary_configuration(None)
+    assert apply_agent.validate_primary_configuration(("ollama", "test-model")) == ("ollama", "test-model")
+
+
+def test_local_primary_uses_configured_fallback_model(monkeypatch):
+    monkeypatch.setenv("USE_FALLBACK_AS_PRIMARY", "1")
+    model = object()
+    monkeypatch.setattr(apply_agent, "create_fallback_llm", lambda: model)
+    assert apply_agent.create_primary_llm() is model
+
+
+def test_gemini_client_can_be_checked_without_network(monkeypatch):
+    monkeypatch.setenv("USE_FALLBACK_AS_PRIMARY", "0")
+    monkeypatch.setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
+    monkeypatch.setenv("GOOGLE_API_KEY", "not-a-real-api-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.0-flash")
+    assert apply_agent.validate_primary_configuration(None) == ("google", "gemini-2.0-flash")
+
+
+def test_gemini_primary_initializes_client(monkeypatch):
+    monkeypatch.setenv("USE_FALLBACK_AS_PRIMARY", "0")
+    monkeypatch.setenv("GEMINI_MODEL", "test-model")
+    clients = []
+    closed = []
+
+    class FakeGoogle:
+        def __init__(self, **kwargs):
+            clients.append(kwargs["model"])
+
+        def get_client(self):
+            return self
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(apply_agent, "ChatGoogle", FakeGoogle)
+    assert apply_agent.validate_primary_configuration(("ollama", "test-model")) == ("google", "test-model")
+    assert clients == ["test-model"]
+    assert closed == [True]
 
 
 @pytest.mark.parametrize("agent_error", [False, True])
