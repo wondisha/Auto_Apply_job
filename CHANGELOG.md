@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.2.0 - 2026-12-04
+
 - Add the MIT license and clarify that the app is a self-hosted, single-user tool.
 - Accept a PDF upload across the dashboard and allow arbitrary professions; confirm the local
   profile and saved answers match before generating or applying.
