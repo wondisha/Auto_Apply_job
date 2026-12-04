@@ -33,7 +33,8 @@ If `ollama` is not on PATH yet, use:
 
 1. Copy `.env.example` to `.env`.
 2. Set your first name, last name, email, phone, location, and sponsorship status in the `CANDIDATE_*` settings. LinkedIn and GitHub URLs are optional and should be blank if not applicable.
-3. Set `GOOGLE_API_KEY` if you want Gemini as the primary model.
+3. Set `GOOGLE_API_KEY` if you want Gemini as the primary model. For Ollama-only use,
+   set `USE_FALLBACK_AS_PRIMARY=1` instead.
 4. Keep `FALLBACK_LLM_PROVIDER=ollama` and `FALLBACK_LLM_MODEL=qwen2.5:3b` for free local fallback.
 5. Upload a text-based PDF in Streamlit, or set `RESUME_PATH` for CLI use.
 6. Add trusted companies to `VERIFIED_COMPANY_ALLOWLIST`.

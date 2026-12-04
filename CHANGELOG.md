@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Validate the primary model configuration before application attempts and document how to
+  run with Ollama as primary without Gemini credentials.
 - Exercise posting approval and application confirmation against a controlled local HTTP
   site with a mocked browser agent.
 

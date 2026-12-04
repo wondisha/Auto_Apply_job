@@ -90,7 +90,8 @@ pip install weasyprint
 
 1. Copy `.env.example` to `.env`.
 2. Set `CANDIDATE_FIRST_NAME`, `CANDIDATE_LAST_NAME`, `CANDIDATE_EMAIL`, `CANDIDATE_PHONE`, `CANDIDATE_LOCATION`, and `CANDIDATE_SPONSORSHIP_NEEDED` (`Yes` or `No`). LinkedIn and GitHub URLs are optional; leave them blank if not applicable.
-3. Set your real API keys and local paths.
+3. Set your real API keys and local paths. For Ollama-only use, set
+   `USE_FALLBACK_AS_PRIMARY=1`; otherwise set `GOOGLE_API_KEY` for Gemini.
 4. Add employer names you have independently checked to `VERIFIED_COMPANY_ALLOWLIST`.
 5. Upload a text-based PDF resume in Streamlit. For the CLI, set `RESUME_PATH` or pass `--resume`.
 
