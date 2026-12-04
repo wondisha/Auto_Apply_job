@@ -239,15 +239,30 @@ Troubleshooting: re-run with `LOG_LEVEL=DEBUG` and look for `level=ERROR`/`level
 
 ## Running tests
 
-The test suite covers core helpers, backend auth, and application confirmation, including
-a controlled local HTTP posting site with a mocked browser agent. It makes no live browser,
-employer-site, or LLM calls. CI includes Windows/Python 3.13; passing tests does not
-establish that a live submission works.
+The standard test suite covers core helpers, backend auth, and application confirmation,
+including a controlled local HTTP posting site with a mocked browser agent. These tests make
+no browser, employer-site, or LLM calls. CI includes Windows/Python 3.13; passing tests does
+not establish that a live submission works.
+
+CI also runs a separate real-browser test against a local mock application form. It fills
+synthetic data and submits only to the loopback test server; it does not contact employers
+or use an LLM.
 
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest
 ```
+
+To run the real-browser test locally, install Chrome or Chromium and set the opt-in flag.
+In PowerShell:
+
+```powershell
+$env:RUN_BROWSER_E2E = "1"
+python -m pytest -q -m browser_e2e
+Remove-Item Env:RUN_BROWSER_E2E
+```
+
+This test submits synthetic data only to its local mock server.
 
 ## Generated artifacts
 
