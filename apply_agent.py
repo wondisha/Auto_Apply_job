@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import hashlib
 import html
 import json
 import os
@@ -694,9 +695,10 @@ def render_resume_pdf_if_available(html_path):
 
 
 def build_artifact_paths(job_context):
-    artifact_dir = ARTIFACTS_ROOT / date.today().isoformat() / slugify(
-        f"{job_context['company_name']}-{job_context['job_title']}"
-    )
+    job_slug = slugify(f"{job_context['company_name']}-{job_context['job_title']}")[:80].rstrip("-")
+    job_key = application_url_key(job_context["url"])
+    job_digest = hashlib.sha256(job_key.encode("utf-8")).hexdigest()[:16]
+    artifact_dir = ARTIFACTS_ROOT / date.today().isoformat() / f"{job_slug}-{job_digest}"
     artifact_dir.mkdir(parents=True, exist_ok=True)
     return {
         "artifact_dir": artifact_dir,
@@ -778,6 +780,7 @@ Source resume text:
     interview_prep_markdown = generate_ollama_text(interview_prompt, model=model_name)
     artifact_paths["interview_prep_path"].write_text(interview_prep_markdown, encoding="utf-8")
 
+    tailored_resume_html_path = None
     tailored_resume_pdf_path = None
     if not should_generate_interview_prep_only():
         resume_fragment = generate_ollama_text(resume_prompt, model=model_name)
@@ -787,6 +790,7 @@ Source resume text:
             resume_fragment,
         )
         artifact_paths["tailored_resume_html_path"].write_text(tailored_resume_html, encoding="utf-8")
+        tailored_resume_html_path = artifact_paths["tailored_resume_html_path"]
         tailored_resume_pdf_path = render_resume_pdf_if_available(artifact_paths["tailored_resume_html_path"])
 
     return {
@@ -795,7 +799,7 @@ Source resume text:
         "gap_analysis_path": str(artifact_paths["gap_analysis_path"]),
         "follow_up_path": str(artifact_paths["follow_up_path"]),
         "gap_analysis": gap_analysis,
-        "tailored_resume_html_path": str(artifact_paths["tailored_resume_html_path"]) if artifact_paths["tailored_resume_html_path"].exists() else None,
+        "tailored_resume_html_path": str(tailored_resume_html_path) if tailored_resume_html_path else None,
         "tailored_resume_pdf_path": str(tailored_resume_pdf_path) if tailored_resume_pdf_path else None,
         "interview_prep_path": str(artifact_paths["interview_prep_path"]),
     }

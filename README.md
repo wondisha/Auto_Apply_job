@@ -254,8 +254,13 @@ python -m pytest
 Per-job outputs are written under:
 
 ```text
-artifacts/YYYY-MM-DD/company-role/
+artifacts/YYYY-MM-DD/company-role-job-id/
 ```
+
+The job ID is derived from the posting URL to keep different jobs with the same company
+and role separate. Regenerating the same job on the same day overwrites files generated
+again. Interview-prep-only runs leave any older resume files in place but do not report
+them as newly generated. Existing artifact folders are not moved or deleted.
 
 Typical files:
 
