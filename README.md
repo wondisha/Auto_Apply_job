@@ -136,7 +136,9 @@ them one per line in `jobs.txt` and pass `--job-urls-file`. The dashboard extrac
 role, and description from Schema.org `JobPosting` data when a posting page provides it.
 Portal search-page scraping is not implemented for Indeed, Glassdoor, or Mercor; this project
 does not currently integrate their official search APIs or feeds. LinkedIn search uses its
-public guest endpoint and may stop working if LinkedIn changes it.
+public guest endpoint and may stop working if LinkedIn changes it. If LinkedIn returns HTTP 429,
+discovery retries briefly, respecting its `Retry-After` header when present. If the limit persists,
+wait before trying again or supply job URLs manually; retries cannot guarantee access.
 Some portals restrict automated access to individual postings; use a public listing URL or
 the employer's own careers page if the portal blocks the preview request.
 
