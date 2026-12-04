@@ -2,9 +2,12 @@
 
 Automates job-application prep and browser submission with local fallback LLM support.
 
+**License:** MIT; see [LICENSE](LICENSE).
+
 **Scope:** local, single-user use only. The dashboard is unauthenticated and is not suitable
-for hosting, shared machines, or exposure through a proxy or tunnel. Browser automation can
-make mistakes; check every posting and application on the employer's site.
+for hosting, shared machines, or exposure through a proxy or tunnel. This repository is a
+self-hosted tool, not a hosted service. Browser automation can make mistakes; check every
+posting and application on the employer's site.
 
 ## What's New
 
