@@ -32,7 +32,10 @@ def test_dashboard_resolves_pending_attempt(monkeypatch, tmp_path):
 
 def test_discovery_tab_previews_pasted_portal_urls(monkeypatch, tmp_path):
     seen = []
-    monkeypatch.setattr(st, "file_uploader", lambda *args, **kwargs: st.session_state.setdefault("candidate_resume", BytesIO(b"%PDF-1.4 test")))
+    def legacy_uploader(label, type, key, on_change):
+        return st.session_state.setdefault(key, BytesIO(b"%PDF-1.4 test"))
+
+    monkeypatch.setattr(st, "file_uploader", legacy_uploader)
     monkeypatch.setattr(apply_agent, "extract_resume_text", lambda path: "resume")
     monkeypatch.setattr(apply_agent, "get_candidate_profile", lambda: {})
     def rank(urls, resume, profile, search_query=None):
@@ -76,6 +79,9 @@ def test_temporary_resume_validation_and_cleanup(monkeypatch):
             pass
     with pytest.raises(ValueError, match="valid PDF"):
         with streamlit_app.temporary_resume(BytesIO(b"not pdf")):
+            pass
+    with pytest.raises(ValueError, match="20 MB"):
+        with streamlit_app.temporary_resume(BytesIO(b"%PDF-" + b"x" * streamlit_app.MAX_RESUME_BYTES)):
             pass
 
 

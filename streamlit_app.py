@@ -29,6 +29,7 @@ if st.get_option("server.address") not in {"127.0.0.1", "::1"}:
 
 
 APP_ROOT = Path(__file__).resolve().parent
+MAX_RESUME_BYTES = 20 * 1024 * 1024
 
 
 @contextmanager
@@ -36,6 +37,8 @@ def temporary_resume(uploaded_resume):
     if uploaded_resume is None:
         raise ConfigurationError("Upload a PDF resume before running this action.")
     content = uploaded_resume.getvalue()
+    if len(content) > MAX_RESUME_BYTES:
+        raise ConfigurationError("The PDF resume must be 20 MB or smaller.")
     if not content or not content.startswith(b"%PDF-"):
         raise ConfigurationError("The uploaded file must be a valid PDF resume.")
     with tempfile.TemporaryDirectory(prefix="auto-apply-resume-") as directory:
@@ -260,7 +263,7 @@ def reset_profile_confirmation():
 st.title("Auto Apply Job App")
 st.caption("Lightweight dashboard for discovery, prep generation, application history, and screening-answer memory.")
 st.file_uploader(
-    "Upload your resume (PDF)", type=["pdf"], key="candidate_resume", max_upload_size=20,
+    "Upload your resume (PDF)", type=["pdf"], key="candidate_resume",
     on_change=reset_profile_confirmation,
 )
 st.caption("The upload is shared across tabs for this session. A temporary copy is removed after each action.")
