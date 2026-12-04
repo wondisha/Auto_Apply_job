@@ -227,6 +227,10 @@ def render_run_controls():
 
 def render_question_memory():
     st.subheader("Screening Answer Memory")
+    st.caption(
+        "During applications, the AI uses saved answers and your resume to answer screening questions. "
+        "It stops when required personal information is missing; generated answers are not saved here."
+    )
     current_memory = load_question_memory()
     if current_memory:
         st.dataframe(
@@ -272,6 +276,10 @@ st.checkbox(
     key="profile_matches_resume",
 )
 st.caption("This is a single-candidate app: profile and saved answers come from your local configuration and history.")
+st.caption(
+    "Live applications send the resume text, profile, and saved answers to the configured AI provider. "
+    "Browser-agent logs may contain this information."
+)
 
 dashboard_tab, discovery_tab, docs_tab, run_tab, memory_tab, profile_tab = st.tabs(
     ["Dashboard", "Discover", "Prep Pack", "Run", "Question Memory", "Profile"]

@@ -139,6 +139,7 @@ def test_real_browser_submits_only_to_local_mock_site(monkeypatch, tmp_path):
         )
         monkeypatch.setattr(apply_agent, "validate_ollama_runtime", lambda model: None)
         monkeypatch.setattr(apply_agent, "create_primary_llm", lambda: object())
+        monkeypatch.setattr(apply_agent, "extract_resume_text", lambda path: "Local test resume.")
 
         class LocalFormAgent:
             def __init__(self, **kwargs):

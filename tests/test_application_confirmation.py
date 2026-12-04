@@ -141,6 +141,7 @@ def test_agent_run_never_claims_success_or_retries(store, monkeypatch, tmp_path,
     monkeypatch.setattr(apply_agent, "resolve_browser_profile_dir", lambda: (str(profile_dir), False))
     monkeypatch.setattr(apply_agent, "create_primary_llm", lambda: object())
     monkeypatch.setattr(apply_agent, "create_fallback_llm", lambda: None)
+    monkeypatch.setattr(apply_agent, "extract_resume_text", lambda path: "resume text")
     monkeypatch.setattr(apply_agent, "build_agent_task", lambda *args: "task")
 
     assert asyncio.run(apply_agent.run_application_agent(job()["url"], "resume.pdf")) is False
@@ -148,6 +149,84 @@ def test_agent_run_never_claims_success_or_retries(store, monkeypatch, tmp_path,
     assert (profile_dir / "sentinel").read_text() == "keep"
     events = apply_agent.list_recent_application_events(user_id="local")
     assert len(events) == 1 and events[0]["status"] == "pending_confirmation"
+
+
+def test_agent_task_includes_resume_job_and_screening_guidance(monkeypatch):
+    monkeypatch.setattr(apply_agent, "build_question_memory_context", lambda: "Known answer: Yes")
+    task = apply_agent.build_agent_task(
+        "https://example.org/job", {"first_name": "Test"}, "/tmp/resume.pdf",
+        "Built Snowflake pipelines.", {"company_name": "Acme", "job_title": "Engineer", "description": "SQL"},
+    )
+    assert "Built Snowflake pipelines." in task
+    assert '"title": "Engineer"' in task and '"description": "SQL"' in task
+    assert "Known answer: Yes" in task
+    assert "compose a concise" in task and "general or technical" in task
+    assert "stop without submitting" in task and "Do not save generated answers" in task
+
+
+def test_resume_extraction_failure_stops_before_browser_or_attempt(store, monkeypatch):
+    from core.errors import DocumentGenerationError
+
+    monkeypatch.setattr(apply_agent, "get_candidate_profile", lambda: {})
+    monkeypatch.setattr(apply_agent, "run_startup_preflight", lambda *args: None)
+    monkeypatch.setattr(apply_agent, "prepare_application_package", lambda *args: {
+        "job_context": job(), "should_apply": True, "artifacts": {}, "upload_resume_path": "resume.pdf",
+    })
+    def fail_extract(path):
+        raise DocumentGenerationError("Could not extract text")
+
+    monkeypatch.setattr(apply_agent, "extract_resume_text", fail_extract)
+    monkeypatch.setattr(apply_agent, "Browser", lambda **kwargs: pytest.fail("Browser must not start"))
+    with pytest.raises(DocumentGenerationError, match="Could not extract text"):
+        asyncio.run(apply_agent.run_application_agent(job()["url"], "resume.pdf"))
+    assert apply_agent.list_recent_application_events(user_id="local") == []
+
+
+def test_missing_answer_blocker_is_reported(store, monkeypatch, tmp_path):
+    warnings = []
+
+    class FakeBrowser:
+        def __init__(self, **kwargs):
+            pass
+
+        async def close(self):
+            pass
+
+    class History:
+        def is_successful(self):
+            return False
+
+        def errors(self):
+            return []
+
+        def final_result(self):
+            return "Missing answer: What is your desired salary?"
+
+    class FakeAgent:
+        def __init__(self, **kwargs):
+            pass
+
+        async def run(self):
+            return History()
+
+    monkeypatch.setattr(apply_agent, "Browser", FakeBrowser)
+    monkeypatch.setattr(apply_agent, "Agent", FakeAgent)
+    monkeypatch.setattr(apply_agent, "get_candidate_profile", lambda: {})
+    monkeypatch.setattr(apply_agent, "run_startup_preflight", lambda *args: None)
+    monkeypatch.setattr(apply_agent, "prepare_application_package", lambda *args: {
+        "job_context": job(), "should_apply": True, "artifacts": {}, "upload_resume_path": "resume.pdf",
+    })
+    monkeypatch.setattr(apply_agent, "extract_resume_text", lambda path: "resume")
+    monkeypatch.setattr(apply_agent, "resolve_browser_executable", lambda: "browser")
+    monkeypatch.setattr(apply_agent, "resolve_browser_profile_dir", lambda: (str(tmp_path), False))
+    monkeypatch.setattr(apply_agent, "create_primary_llm", lambda: object())
+    monkeypatch.setattr(apply_agent, "create_fallback_llm", lambda: None)
+    monkeypatch.setattr(apply_agent, "build_agent_task", lambda *args: "task")
+    monkeypatch.setattr(apply_agent.logger, "warning", lambda message, *args: warnings.append(message % args))
+
+    assert asyncio.run(apply_agent.run_application_agent(job()["url"], "resume.pdf")) is False
+    assert any("What is your desired salary?" in message for message in warnings)
+    assert apply_agent.list_recent_application_events(user_id="local")[0]["status"] == "pending_confirmation"
 
 
 def test_untrusted_page_marker_does_not_approve_employer(monkeypatch):
