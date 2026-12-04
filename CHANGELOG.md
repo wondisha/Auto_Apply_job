@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep artifacts for different postings with the same company and role in separate folders,
+  and do not report older resumes as newly generated in interview-prep-only mode.
 - Validate the primary model configuration before application attempts and document how to
   run with Ollama as primary without Gemini credentials.
 - Exercise posting approval and application confirmation against a controlled local HTTP

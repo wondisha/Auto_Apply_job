@@ -146,8 +146,13 @@ Do not mark an uncertain attempt as not submitted. Unresolved attempts block dup
 Artifacts are stored under:
 
 ```text
-artifacts/YYYY-MM-DD/company-role/
+artifacts/YYYY-MM-DD/company-role-job-id/
 ```
+
+The job ID is derived from the posting URL. Different postings with the same company
+and role get separate folders; regenerating the same job on the same day overwrites
+files generated again. Interview-prep-only runs leave older resume files untouched.
+Older artifact folders remain where they were created.
 
 Daily application state is stored in:
 
