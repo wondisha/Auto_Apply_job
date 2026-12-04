@@ -238,9 +238,10 @@ Troubleshooting: re-run with `LOG_LEVEL=DEBUG` and look for `level=ERROR`/`level
 
 ## Running tests
 
-The test suite covers core helpers, backend auth, and mocked application confirmation.
-It makes no live browser, employer-site, or LLM calls. CI includes Windows/Python 3.13;
-passing unit tests does not establish that a live submission works.
+The test suite covers core helpers, backend auth, and application confirmation, including
+a controlled local HTTP posting site with a mocked browser agent. It makes no live browser,
+employer-site, or LLM calls. CI includes Windows/Python 3.13; passing tests does not
+establish that a live submission works.
 
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt

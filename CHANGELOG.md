@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Exercise posting approval and application confirmation against a controlled local HTTP
+  site with a mocked browser agent.
+
 ## v0.2.0 - 2026-12-04
 
 - Add the MIT license and clarify that the app is a self-hosted, single-user tool.
