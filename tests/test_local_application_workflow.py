@@ -69,6 +69,7 @@ def local_workflow(monkeypatch, tmp_path):
     monkeypatch.setattr(apply_agent, "resolve_browser_profile_dir", lambda: (str(tmp_path), False))
     monkeypatch.setattr(apply_agent, "validate_fallback_configuration", lambda: ("ollama", "test-model"))
     monkeypatch.setattr(apply_agent, "create_primary_llm", lambda: object())
+    monkeypatch.setattr(apply_agent, "extract_resume_text", lambda path: "Built reliable systems with Python.")
     def unexpected_fallback():
         pytest.fail("The primary model must not also be configured as its own fallback")
 
@@ -101,6 +102,8 @@ def test_local_posting_attempt_requires_confirmation_and_blocks_retry(
         def __init__(self, **kwargs):
             assert kwargs["available_file_paths"] == [str(local_workflow)]
             assert kwargs["fallback_llm"] is None
+            assert "Built reliable systems with Python." in kwargs["task"]
+            assert "Build reliable systems." in kwargs["task"]
 
         async def run(self):
             events = apply_agent.list_recent_application_events(user_id="local")

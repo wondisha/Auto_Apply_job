@@ -176,6 +176,19 @@ In batch mode, the script now:
 - records structured application events in a local SQLite store
 - reuses saved screening answers when they are available
 
+During a live application, the browser AI can compose screening answers using the original
+resume, candidate profile, saved answers, and job details; it can also answer general
+technical questions. It is instructed not to invent personal facts and to stop if a required
+answer needs missing or conflicting information. Add those facts in **Question Memory**
+before trying another application, and resolve any pending attempt only after checking the
+employer's site. Generated answers are not automatically saved. Model
+responses are not guaranteed accurate; review applications and verify the outcome.
+The resume text, profile, and saved answers are sent to the configured browser model provider,
+including any configured fallback. Use a local model if you do not want to send them to a
+remote provider. Browser-agent logs may contain this context and generated answers; protect
+the logs and avoid sharing them. Live application mode requires a text-extractable PDF even
+when document generation is skipped.
+
 ## Verified-company policy
 
 The script defaults to `REQUIRE_VERIFIED_COMPANY=1`.
