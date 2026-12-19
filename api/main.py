@@ -108,3 +108,15 @@ def healthz(db: Session = Depends(get_db)):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={"status": "degraded", "database": "unreachable"},
         )
+
+
+# ---------------------------------------------------------------------------
+# Routers (must stay at the bottom after `app` is defined)
+# ---------------------------------------------------------------------------
+from routers.auth import router as auth_router
+from routers.jobs import router as jobs_router
+from routers.applications import router as applications_router
+
+app.include_router(auth_router)
+app.include_router(jobs_router)
+app.include_router(applications_router)
