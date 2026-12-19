@@ -116,7 +116,11 @@ def healthz(db: Session = Depends(get_db)):
 from routers.auth import router as auth_router
 from routers.jobs import router as jobs_router
 from routers.applications import router as applications_router
+from routers.resumes import router as resumes_router
+from routers.approval_queue import router as approval_queue_router
 
 app.include_router(auth_router)
 app.include_router(jobs_router)
 app.include_router(applications_router)
+app.include_router(resumes_router)
+app.include_router(approval_queue_router)
