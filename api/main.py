@@ -118,9 +118,13 @@ from routers.jobs import router as jobs_router
 from routers.applications import router as applications_router
 from routers.resumes import router as resumes_router
 from routers.approval_queue import router as approval_queue_router
+from routers.device_tokens import router as device_tokens_router
+from routers.search_schedules import router as search_schedules_router
 
 app.include_router(auth_router)
 app.include_router(jobs_router)
 app.include_router(applications_router)
 app.include_router(resumes_router)
 app.include_router(approval_queue_router)
+app.include_router(device_tokens_router)
+app.include_router(search_schedules_router)
