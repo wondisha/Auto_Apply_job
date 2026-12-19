@@ -1,0 +1,89 @@
+services:
+  db:
+    ports: !reset []
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    restart: always
+
+  api:
+    volumes: !reset
+      - resume_uploads:/app/uploads
+    environment:
+      ENV: production
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      RAPIDAPI_KEY: ${RAPIDAPI_KEY}
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN}
+      UPLOAD_DIR: /app/uploads
+    ports: !reset []
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --workers 2
+    restart: always
+
+  admin:
+    volumes: !reset []
+    ports: !reset []
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      API_BASE_URL: http://api:8000
+    command: >
+      streamlit run app.py
+      --server.port=8501
+      --server.address=0.0.0.0
+      --server.headless=true
+      --browser.gatherUsageStats=false
+    restart: always
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: career_caddy
+    restart: always
+    depends_on:
+      - api
+      - admin
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN}
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASS_HASH: ${ADMIN_PASS_HASH}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  db_backup:
+    image: postgres:17-alpine
+    container_name: career_db_backup
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      BACKUP_KEEP_DAYS: "14"
+    volumes:
+      - ./backups:/backups
+    entrypoint: /bin/sh
+    command: >
+      -c 'while true; do
+        STAMP=$$(date +%F_%H-%M-%S);
+        OUT="/backups/$${PGDATABASE}_$${STAMP}.dump";
+        echo "[backup] Starting pg_dump -> $${OUT}";
+        pg_dump -Fc -f "$${OUT}" && echo "[backup] Completed $${OUT}" || echo "[backup] FAILED";
+        find /backups -type f -name "*.dump" -mtime +$${BACKUP_KEEP_DAYS} -delete;
+        sleep 86400;
+      done'
+
+volumes:
+  caddy_data:
+  caddy_config:
