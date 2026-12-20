@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from security import apply_rls_context, get_current_user_id
@@ -97,20 +98,28 @@ def create_application(
     if not job_exists:
         raise HTTPException(status_code=404, detail="Referenced job not found")
 
-    row = db.execute(
-        text("""
-            INSERT INTO applications (user_id, job_id, status, notes)
-            VALUES (:user_id, :job_id, :status, :notes)
-            RETURNING *
-        """),
-        {
-            "user_id": str(user_id),
-            "job_id": str(payload.job_id),
-            "status": payload.status,
-            "notes": payload.notes,
-        },
-    ).mappings().one()
-    db.commit()
+    try:
+        row = db.execute(
+            text("""
+                INSERT INTO applications (user_id, job_id, status, notes)
+                VALUES (:user_id, :job_id, :status, :notes)
+                RETURNING *
+            """),
+            {
+                "user_id": str(user_id),
+                "job_id": str(payload.job_id),
+                "status": payload.status,
+                "notes": payload.notes,
+            },
+        ).mappings().one()
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Application for this job is already saved.",
+        )
+
     return dict(row)
 
 

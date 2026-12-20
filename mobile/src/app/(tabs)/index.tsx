@@ -1,50 +1,81 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Pressable,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
-import { clearToken, createApplication, getToken, listJobs } from "../../../lib/api";
+import { router } from "expo-router";
+import { clearToken, createApplication, listJobs } from "../../../lib/api";
+
+type Job = {
+  id: string;
+  title: string;
+  company_name?: string;
+  location?: string;
+  url?: string;
+};
 
 export default function JobsScreen() {
-  const router = useRouter();
-  const [jobs, setJobs] = useState<any[]>([]);
+  const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [savingId, setSavingId] = useState<string | null>(null);
 
   const loadJobs = useCallback(async () => {
-    const token = await getToken();
-    if (!token) {
-      router.replace("/login");
-      return;
-    }
     try {
       const data = await listJobs();
-      setJobs(data);
+      setJobs(Array.isArray(data) ? data : []);
     } catch (err: any) {
-      Alert.alert("Failed to load jobs", err?.message ?? "Unknown error");
+      Alert.alert("Error loading jobs", err?.message ?? "Could not fetch jobs.");
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     loadJobs();
   }, [loadJobs]);
 
-  const handleSaveDraft = async (jobId: string, title: string) => {
+  const handleSaveDraft = async (job: Job) => {
+    setSavingId(job.id);
     try {
-      await createApplication(jobId, "draft", `Saved from mobile: ${title}`);
-      Alert.alert("Saved", `"${title}" added to Applications as draft.`);
+      await createApplication(job.id, "draft", `Saved from mobile: ${job.title}`);
+      Alert.alert(
+        "Draft Saved",
+        `"${job.title}" has been added to your Applications tab.`,
+        [
+          { text: "Keep Browsing", style: "cancel" },
+          { text: "View Applications", onPress: () => router.push("/applications") },
+        ]
+      );
     } catch (err: any) {
-      Alert.alert("Error", err?.message ?? "Could not save application");
+      const msg = String(err?.message ?? "");
+      const isConflict =
+        err?.status === 409 ||
+        msg.includes("409") ||
+        msg.toLowerCase().includes("already saved");
+
+      if (isConflict) {
+        Alert.alert(
+          "Already Saved",
+          `"${job.title}" is already in your Applications list.`,
+          [
+            { text: "OK", style: "cancel" },
+            { text: "View Applications", onPress: () => router.push("/applications") },
+          ]
+        );
+      } else {
+        Alert.alert("Error", msg || "Could not save draft application.");
+      }
+    } finally {
+      setSavingId(null);
     }
   };
 
@@ -56,7 +87,7 @@ export default function JobsScreen() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#2563eb" />
+        <ActivityIndicator size="large" color="#60a5fa" />
       </View>
     );
   }
@@ -64,10 +95,10 @@ export default function JobsScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Jobs Feed</Text>
-        <Pressable onPress={handleSignOut}>
+        <Text style={styles.heading}>Jobs Feed</Text>
+        <TouchableOpacity onPress={handleSignOut}>
           <Text style={styles.signOut}>Sign Out</Text>
-        </Pressable>
+        </TouchableOpacity>
       </View>
 
       <FlatList
@@ -80,63 +111,103 @@ export default function JobsScreen() {
               setRefreshing(true);
               loadJobs();
             }}
+            tintColor="#60a5fa"
           />
         }
         ListEmptyComponent={
-          <Text style={styles.empty}>No jobs found in catalog yet.</Text>
+          <Text style={styles.empty}>No jobs found yet.</Text>
         }
-        renderItem={({ item }) => (
-          <View style={styles.card}>
-            <Text style={styles.jobTitle}>{item.title}</Text>
-            <Text style={styles.meta}>
-              {item.company_name} · {item.location ?? "Remote"}
-            </Text>
-            <Pressable
-              style={styles.saveBtn}
-              onPress={() => handleSaveDraft(item.id, item.title)}
-            >
-              <Text style={styles.saveBtnText}>Save Draft Application</Text>
-            </Pressable>
-          </View>
-        )}
+        renderItem={({ item }) => {
+          const isSaving = savingId === item.id;
+          return (
+            <View style={styles.card}>
+              <Text style={styles.title}>{item.title}</Text>
+              <Text style={styles.meta}>
+                {[item.company_name, item.location].filter(Boolean).join(" · ") ||
+                  "Details unavailable"}
+              </Text>
+              <TouchableOpacity
+                style={[styles.button, isSaving && styles.buttonDisabled]}
+                disabled={isSaving}
+                onPress={() => handleSaveDraft(item)}
+              >
+                <Text style={styles.buttonText}>
+                  {isSaving ? "Saving..." : "Save Draft Application"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          );
+        }}
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#0f172a", padding: 16 },
+  container: {
+    flex: 1,
+    backgroundColor: "#020617",
+    paddingHorizontal: 16,
+    paddingTop: Platform.OS === "ios" ? 12 : 16,
+  },
   center: {
     flex: 1,
-    justifyContent: "center",
+    backgroundColor: "#020617",
     alignItems: "center",
-    backgroundColor: "#0f172a",
+    justifyContent: "center",
   },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 12,
-    marginTop: 8,
+    marginBottom: 16,
   },
-  headerTitle: { fontSize: 22, fontWeight: "700", color: "#f8fafc" },
-  signOut: { color: "#f87171", fontWeight: "600" },
+  heading: {
+    color: "#f8fafc",
+    fontSize: 24,
+    fontWeight: "700",
+  },
+  signOut: {
+    color: "#f87171",
+    fontSize: 15,
+    fontWeight: "600",
+  },
   card: {
-    backgroundColor: "#1e293b",
+    backgroundColor: "#0f172a",
+    borderColor: "#1e293b",
+    borderWidth: 1,
     borderRadius: 12,
     padding: 16,
     marginBottom: 12,
-    gap: 6,
   },
-  jobTitle: { fontSize: 16, fontWeight: "600", color: "#f8fafc" },
-  meta: { fontSize: 13, color: "#94a3b8" },
-  saveBtn: {
-    marginTop: 8,
-    backgroundColor: "#2563eb",
-    paddingVertical: 10,
+  title: {
+    color: "#f8fafc",
+    fontSize: 17,
+    fontWeight: "600",
+    marginBottom: 4,
+  },
+  meta: {
+    color: "#94a3b8",
+    fontSize: 14,
+    marginBottom: 14,
+  },
+  button: {
+    backgroundColor: "#1d4ed8",
     borderRadius: 8,
+    paddingVertical: 12,
     alignItems: "center",
   },
-  saveBtnText: { color: "#fff", fontWeight: "600", fontSize: 13 },
-  empty: { color: "#94a3b8", textAlign: "center", marginTop: 40 },
+  buttonDisabled: {
+    opacity: 0.6,
+  },
+  buttonText: {
+    color: "#f8fafc",
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  empty: {
+    color: "#94a3b8",
+    textAlign: "center",
+    marginTop: 40,
+  },
 });
