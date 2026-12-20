@@ -3,65 +3,88 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Pressable,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
-import { decideApproval, getToken, listApprovals } from "../../../lib/api";
+import { decideApproval, listApprovals } from "../../../lib/api";
+
+type Approval = {
+  id: string;
+  job_title?: string;
+  company_name?: string;
+  status: string;
+  tailored_notes?: string;
+  created_at?: string;
+};
+
+const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
+  pending: { bg: "#422006", text: "#fde047" },
+  approved: { bg: "#14532d", text: "#86efac" },
+  rejected: { bg: "#450a0a", text: "#fca5a5" },
+};
 
 export default function ApprovalsScreen() {
-  const router = useRouter();
-  const [items, setItems] = useState<any[]>([]);
+  const [items, setItems] = useState<Approval[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [actingId, setActingId] = useState<string | null>(null);
 
   const loadApprovals = useCallback(async () => {
-    const token = await getToken();
-    if (!token) {
-      router.replace("/login");
-      return;
-    }
     try {
       const data = await listApprovals();
-      setItems(data);
+      setItems(Array.isArray(data) ? data : []);
     } catch (err: any) {
-      Alert.alert("Failed to load approvals", err?.message ?? "Unknown error");
+      Alert.alert(
+        "Error loading approvals",
+        err?.message ?? "Could not fetch approval queue."
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     loadApprovals();
   }, [loadApprovals]);
 
-  const handleDecision = async (id: string, status: "approved" | "rejected") => {
+  const handleDecision = async (
+    item: Approval,
+    decision: "approved" | "rejected"
+  ) => {
+    setActingId(item.id);
     try {
-      await decideApproval(id, status);
+      await decideApproval(item.id, decision, item.tailored_notes);
       setItems((prev) =>
-        prev.map((row) => (row.id === id ? { ...row, status } : row))
+        prev.map((row) =>
+          row.id === item.id ? { ...row, status: decision } : row
+        )
       );
     } catch (err: any) {
-      Alert.alert("Update failed", err?.message ?? "Unknown error");
+      Alert.alert(
+        "Action Failed",
+        err?.message ?? `Could not mark as ${decision}.`
+      );
+    } finally {
+      setActingId(null);
     }
   };
 
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#2563eb" />
+        <ActivityIndicator size="large" color="#60a5fa" />
       </View>
     );
   }
 
   return (
     <View style={styles.container}>
-      <Text style={styles.headerTitle}>Approval Queue</Text>
-
+      <Text style={styles.heading}>Approval Queue</Text>
       <FlatList
         data={items}
         keyExtractor={(item) => item.id}
@@ -72,93 +95,166 @@ export default function ApprovalsScreen() {
               setRefreshing(true);
               loadApprovals();
             }}
+            tintColor="#60a5fa"
           />
         }
         ListEmptyComponent={
-          <Text style={styles.empty}>No items waiting for approval.</Text>
+          <Text style={styles.empty}>
+            No approvals in the queue right now.
+          </Text>
         }
-        renderItem={({ item }) => (
-          <View style={styles.card}>
-            <View style={styles.row}>
-              <Text style={styles.title}>{item.job_title ?? "Job"}</Text>
-              <Text style={styles.badge}>{item.status}</Text>
-            </View>
-            <Text style={styles.meta}>{item.company_name ?? "Company"}</Text>
-            {item.tailored_notes ? (
-              <Text style={styles.notes}>{item.tailored_notes}</Text>
-            ) : null}
+        renderItem={({ item }) => {
+          const badge = STATUS_COLORS[item.status?.toLowerCase()] ?? {
+            bg: "#1e293b",
+            text: "#cbd5e1",
+          };
+          const isPending = item.status?.toLowerCase() === "pending";
+          const isActing = actingId === item.id;
 
-            <View style={styles.actions}>
-              <Pressable
-                style={[styles.btn, styles.approveBtn]}
-                onPress={() => handleDecision(item.id, "approved")}
-              >
-                <Text style={styles.btnText}>Approve</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.btn, styles.rejectBtn]}
-                onPress={() => handleDecision(item.id, "rejected")}
-              >
-                <Text style={styles.btnText}>Reject</Text>
-              </Pressable>
+          return (
+            <View style={styles.card}>
+              <View style={styles.cardHeader}>
+                <Text style={styles.title}>
+                  {item.job_title ?? "Queued Application"}
+                </Text>
+                <View style={[styles.badge, { backgroundColor: badge.bg }]}>
+                  <Text style={[styles.badgeText, { color: badge.text }]}>
+                    {item.status}
+                  </Text>
+                </View>
+              </View>
+
+              {item.company_name ? (
+                <Text style={styles.meta}>{item.company_name}</Text>
+              ) : null}
+
+              {item.tailored_notes ? (
+                <Text style={styles.notes}>{item.tailored_notes}</Text>
+              ) : null}
+
+              {isPending ? (
+                <View style={styles.actions}>
+                  <TouchableOpacity
+                    style={[styles.rejectBtn, isActing && styles.disabled]}
+                    disabled={isActing}
+                    onPress={() => handleDecision(item, "rejected")}
+                  >
+                    <Text style={styles.rejectText}>Reject</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.approveBtn, isActing && styles.disabled]}
+                    disabled={isActing}
+                    onPress={() => handleDecision(item, "approved")}
+                  >
+                    <Text style={styles.approveText}>
+                      {isActing ? "Saving..." : "Approve"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
             </View>
-          </View>
-        )}
+          );
+        }}
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#0f172a", padding: 16 },
+  container: {
+    flex: 1,
+    backgroundColor: "#020617",
+    paddingHorizontal: 16,
+    paddingTop: Platform.OS === "ios" ? 12 : 16,
+  },
   center: {
     flex: 1,
-    justifyContent: "center",
+    backgroundColor: "#020617",
     alignItems: "center",
-    backgroundColor: "#0f172a",
+    justifyContent: "center",
   },
-  headerTitle: {
-    fontSize: 22,
-    fontWeight: "700",
+  heading: {
     color: "#f8fafc",
-    marginBottom: 12,
-    marginTop: 8,
+    fontSize: 24,
+    fontWeight: "700",
+    marginBottom: 16,
   },
   card: {
-    backgroundColor: "#1e293b",
+    backgroundColor: "#0f172a",
+    borderColor: "#1e293b",
+    borderWidth: 1,
     borderRadius: 12,
     padding: 16,
     marginBottom: 12,
-    gap: 6,
   },
-  row: {
+  cardHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 8,
+    marginBottom: 4,
   },
-  title: { fontSize: 16, fontWeight: "600", color: "#f8fafc", flex: 1 },
+  title: {
+    color: "#f8fafc",
+    fontSize: 17,
+    fontWeight: "600",
+    flex: 1,
+  },
   badge: {
-    backgroundColor: "#334155",
-    color: "#fbbf24",
+    borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 6,
+  },
+  badgeText: {
     fontSize: 12,
     fontWeight: "600",
-    overflow: "hidden",
   },
-  meta: { fontSize: 13, color: "#94a3b8" },
-  notes: { fontSize: 13, color: "#cbd5e1", marginTop: 2 },
-  actions: { flexDirection: "row", gap: 10, marginTop: 8 },
-  btn: {
+  meta: {
+    color: "#94a3b8",
+    fontSize: 14,
+    marginBottom: 8,
+  },
+  notes: {
+    color: "#cbd5e1",
+    fontSize: 13,
+    marginBottom: 12,
+  },
+  actions: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 4,
+  },
+  rejectBtn: {
     flex: 1,
-    paddingVertical: 10,
+    borderColor: "#7f1d1d",
+    borderWidth: 1,
     borderRadius: 8,
+    paddingVertical: 10,
     alignItems: "center",
   },
-  approveBtn: { backgroundColor: "#16a34a" },
-  rejectBtn: { backgroundColor: "#dc2626" },
-  btnText: { color: "#fff", fontWeight: "600", fontSize: 13 },
-  empty: { color: "#94a3b8", textAlign: "center", marginTop: 40 },
+  rejectText: {
+    color: "#fca5a5",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  approveBtn: {
+    flex: 1,
+    backgroundColor: "#15803d",
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  approveText: {
+    color: "#f8fafc",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  disabled: {
+    opacity: 0.6,
+  },
+  empty: {
+    color: "#94a3b8",
+    textAlign: "center",
+    marginTop: 40,
+  },
 });
